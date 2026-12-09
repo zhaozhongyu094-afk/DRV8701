@@ -1,0 +1,13 @@
+**/Objects/*
+!**/Objects/*.hex
+Listings/
+DebugConfig/
+*.uvguix.*
+*.uvgui.*
+*.axf
+*.o
+*.crf
+*.lst
+*.map
+*.build_log.htm
+__pycache__/

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小车遥控与轮向设置</title>
+<style>
+* {box-sizing:border-box} body {margin:0;background:#eff3f1;color:#19312d;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main {max-width:760px;margin:clamp(24px,7vh,72px) auto;padding:0 22px}
+h1 {font-size:30px;margin:0 0 8px} p {margin:0 0 20px} code {font-family:Consolas,monospace;overflow-wrap:anywhere}
+.wheels {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:20px 0}
+label.wheel {padding:19px;background:#fff;border:1px solid #becdc7;border-radius:8px;font-weight:650}
+.wheel code {display:block;font-size:12px;font-weight:400;color:#3c5851;margin:2px 0 14px}
+input,select,button {font:inherit} input {max-width:100%}
+select {width:100%;padding:7px;border:1px solid #8b9e96;border-radius:4px}
+button {padding:9px 16px;background:#165e50;color:white;border:0;border-radius:5px}
+button:disabled {background:#687870} #status {margin-top:12px}
+</style>
+<main>
+  <h1>小车遥控与轮向设置</h1>
+  <p>打开车端工程的 <code>Config/Inc/app_config.h</code>，选择摇杆轴、电机接口和正反向。</p>
+  <label>选择头文件 <input id="file" type="file" accept=".h"></label>
+  <h2>遥控输入</h2>
+  <div class="wheels" id="axes"></div>
+  <h2>车轮输出</h2>
+  <div class="wheels" id="ports"></div>
+  <div class="wheels">
+    <label class="wheel">左轮 <code>APP_VEHICLE_LEFT_POLARITY</code>
+      <select id="left" disabled><option value="1">+1　正向</option><option value="-1">−1　反向</option></select>
+    </label>
+    <label class="wheel">右轮 <code>APP_VEHICLE_RIGHT_POLARITY</code>
+      <select id="right" disabled><option value="1">+1　正向</option><option value="-1">−1　反向</option></select>
+    </label>
+  </div>
+  <button id="save" type="button" disabled>导出 app_config.h</button>
+  <p id="status" role="status"></p>
+</main>
+<script>
+(() => {
+  const file = document.querySelector('#file'), save = document.querySelector('#save');
+  const status = document.querySelector('#status');
+  const fields = [];
+  function add(group, label, macro, options) {
+    const el=document.createElement('label'), code=document.createElement('code'), select=document.createElement('select');
+    el.className='wheel'; el.append(label,code,select); code.textContent=macro;
+    select.id=macro; select.disabled=true;
+    for (const [value,name] of options) select.add(new Option(name,String(value)));
+    document.getElementById(group).append(el); fields.push({macro,select});
+    return select;
+  }
+  const axes=[[0,'PA3 · 第 1 字节'],[1,'PA5 · 第 2 字节']];
+  const signs=[[1,'+1　正向'],[-1,'−1　反向']];
+  const ports=[[0,'M1'],[1,'M2']];
+  function pair(a,b) {
+    a.onchange=() => b.value=String(1-Number(a.value));
+    b.onchange=() => a.value=String(1-Number(b.value));
+  }
+  pair(add('axes','油门轴','APP_RC_THROTTLE_BYTE',axes),add('axes','转向轴','APP_RC_STEERING_BYTE',axes));
+  add('axes','油门方向','APP_RC_THROTTLE_SIGN',signs);
+  add('axes','转向方向','APP_RC_STEERING_SIGN',signs);
+  pair(add('ports','左轮接线','APP_VEHICLE_LEFT_MOTOR',ports),add('ports','右轮接线','APP_VEHICLE_RIGHT_MOTOR',ports));
+  for (const side of ['LEFT','RIGHT']) fields.push({macro:'APP_VEHICLE_'+side+'_POLARITY',select:document.getElementById(side.toLowerCase())});
+  let source, definitions, request = 0;
+  function locate(bytes, macro) {
+    // Use a byte-per-character view for offsets. Preserve original encoding and line endings.
+    const lines = Array.from(bytes, b => String.fromCharCode(b)).join('');
+    const pattern = new RegExp('^([\\t ]*#[\\t ]*define[\\t ]+'+macro+
+      '[\\t ]+)([+-]?[0-9]+)(?=[uU]?[\\t ]*(?:$|\\r|[/][/]|[/][*]))','gm');
+    const matches = [...lines.matchAll(pattern)];
+    if (matches.length !== 1) throw Error('无法识别 '+macro+'。请选择含摇杆映射宏的车端工程 app_config.h。');
+    const m = matches[0], start = m.index + m[1].length;
+    return {start, end:start+m[2].length, value:Number(m[2])};
+  }
+  file.addEventListener('change',async () => {
+    const id = ++request;
+    source = null; save.disabled = true;
+    fields.forEach(w => w.select.disabled = true);
+    status.textContent = '';
+    const selected = file.files[0];
+    if (!selected) return;
+    try {
+      const bytes = new Uint8Array(await selected.arrayBuffer());
+      if (id !== request) return;
+      definitions = fields.map(w => locate(bytes,w.macro));
+      definitions.forEach((d,i) => {
+        if (![...fields[i].select.options].some(o=>Number(o.value)===d.value)) throw Error(fields[i].macro+' 取值无效。');
+      });
+      if (definitions[0].value===definitions[1].value || definitions[4].value===definitions[5].value)
+        throw Error('两个摇杆轴或两个电机接口重复，请先检查头文件。');
+      source = bytes;
+      fields.forEach((w,i) => {w.select.value=String(definitions[i].value); w.select.disabled=false;});
+      save.disabled = false;
+    } catch(e) { if (id === request) status.textContent = e.message; }
+  });
+  save.addEventListener('click',() => {
+    if (!source) return;
+    const pieces = [], ordered = definitions.map((d,i) => ({...d,selected:fields[i].select.value}))
+                                             .sort((a,b) => a.start-b.start);
+    let offset=0;
+    for (const d of ordered) {
+      pieces.push(source.slice(offset,d.start), Number(d.selected)===d.value ?
+        source.slice(d.start,d.end) : new TextEncoder().encode(d.selected));
+      offset=d.end;
+    }
+    pieces.push(source.slice(offset));
+    const url=URL.createObjectURL(new Blob(pieces,{type:'application/octet-stream'}));
+    const link=document.createElement('a');
+    link.href=url; link.download='app_config.h'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url),10000);
+    status.textContent='将导出的文件替换回工程的 Config/Inc，再重新编译、烧录车端。若车上已保存自定义轮向，在轮向页按 KEY3，再按旋钮应用宏默认值。';
+  });
+})();
+</script>
+</html>

@@ -1,0 +1,207 @@
+#include "ssd1306.h"
+
+#include <string.h>
+
+static I2C_HandleTypeDef *s_hi2c;
+static uint8_t s_ready;
+static uint8_t s_buffer[OLED_WIDTH * OLED_HEIGHT / 8U];
+
+static const char s_font_chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:-+./% ";
+static const uint8_t s_font[][5] =
+{
+    {0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},
+    {0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4B,0x31},
+    {0x18,0x14,0x12,0x7F,0x10},{0x27,0x45,0x45,0x45,0x39},
+    {0x3C,0x4A,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1E},
+    {0x7E,0x11,0x11,0x11,0x7E},{0x7F,0x49,0x49,0x49,0x36},
+    {0x3E,0x41,0x41,0x41,0x22},{0x7F,0x41,0x41,0x22,0x1C},
+    {0x7F,0x49,0x49,0x49,0x41},{0x7F,0x09,0x09,0x09,0x01},
+    {0x3E,0x41,0x49,0x49,0x7A},{0x7F,0x08,0x08,0x08,0x7F},
+    {0x00,0x41,0x7F,0x41,0x00},{0x20,0x40,0x41,0x3F,0x01},
+    {0x7F,0x08,0x14,0x22,0x41},{0x7F,0x40,0x40,0x40,0x40},
+    {0x7F,0x02,0x0C,0x02,0x7F},{0x7F,0x04,0x08,0x10,0x7F},
+    {0x3E,0x41,0x41,0x41,0x3E},{0x7F,0x09,0x09,0x09,0x06},
+    {0x3E,0x41,0x51,0x21,0x5E},{0x7F,0x09,0x19,0x29,0x46},
+    {0x46,0x49,0x49,0x49,0x31},{0x01,0x01,0x7F,0x01,0x01},
+    {0x3F,0x40,0x40,0x40,0x3F},{0x1F,0x20,0x40,0x20,0x1F},
+    {0x3F,0x40,0x38,0x40,0x3F},{0x63,0x14,0x08,0x14,0x63},
+    {0x07,0x08,0x70,0x08,0x07},{0x61,0x51,0x49,0x45,0x43},
+    {0x00,0x36,0x36,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},
+    {0x08,0x08,0x3E,0x08,0x08},{0,96,96,0,0},{32,16,8,4,2},
+    {99,19,8,100,99},{0x00,0x00,0x00,0x00,0x00}
+};
+
+static HAL_StatusTypeDef Oled_Command(uint8_t command)
+{
+    uint8_t packet[2] = {0x00U, command};
+    return HAL_I2C_Master_Transmit(s_hi2c, OLED_I2C_ADDRESS, packet, 2U, 100U);
+}
+
+static const uint8_t *Oled_Glyph(char c)
+{
+    uint32_t i;
+    for (i = 0U; i < (sizeof(s_font_chars) - 1U); ++i)
+    {
+        if (s_font_chars[i] == c)
+        {
+            return s_font[i];
+        }
+    }
+    return s_font[(sizeof(s_font_chars) - 2U)];
+}
+
+HAL_StatusTypeDef Oled_Init(I2C_HandleTypeDef *hi2c)
+{
+    static const uint8_t init_commands[] =
+    {
+        0xAE, 0x20, 0x00, 0xB0, 0xC8, 0x00, 0x10, 0x40,
+        0x81, 0x7F, 0xA1, 0xA6, 0xA8, 0x3F, 0xA4, 0xD3,
+        0x00, 0xD5, 0x80, 0xD9, 0xF1, 0xDA, 0x12, 0xDB,
+        0x40, 0x8D, 0x14, 0xAF
+    };
+    uint32_t i;
+
+    s_hi2c = hi2c;
+    s_ready = 0U;
+    if (HAL_I2C_IsDeviceReady(s_hi2c, OLED_I2C_ADDRESS, 2U, 100U) != HAL_OK)
+    {
+        return HAL_ERROR;
+    }
+    for (i = 0U; i < sizeof(init_commands); ++i)
+    {
+        if (Oled_Command(init_commands[i]) != HAL_OK)
+        {
+            return HAL_ERROR;
+        }
+    }
+    s_ready = 1U;
+    Oled_Clear();
+    return Oled_Update();
+}
+
+uint8_t Oled_IsReady(void)
+{
+    return s_ready;
+}
+
+void Oled_Clear(void)
+{
+    (void)memset(s_buffer, 0, sizeof(s_buffer));
+}
+
+void Oled_DrawString(uint8_t x, uint8_t y, const char *text)
+{
+    uint8_t page = (uint8_t)(y / 8U);
+    while ((*text != '\0') && (x < (OLED_WIDTH - 5U)) && (page < 8U))
+    {
+        const uint8_t *glyph = Oled_Glyph(*text++);
+        uint32_t index = ((uint32_t)page * OLED_WIDTH) + x;
+        uint32_t i;
+        for (i = 0U; i < 5U; ++i)
+        {
+            s_buffer[index + i] = glyph[i];
+        }
+        x = (uint8_t)(x + 6U);
+    }
+}
+
+void Oled_DrawInt(uint8_t x, uint8_t y, int32_t value)
+{
+    char text[12];
+    uint32_t index = sizeof(text) - 1U;
+    uint8_t negative = 0U;
+    uint32_t magnitude;
+
+    text[index] = '\0';
+    if (value < 0)
+    {
+        negative = 1U;
+        magnitude = (uint32_t)(-(value + 1)) + 1U;
+    }
+    else
+    {
+        magnitude = (uint32_t)value;
+    }
+    do
+    {
+        text[--index] = (char)('0' + (magnitude % 10U));
+        magnitude /= 10U;
+    } while (magnitude != 0U);
+    if (negative != 0U)
+    {
+        text[--index] = '-';
+    }
+    Oled_DrawString(x, y, &text[index]);
+}
+
+void Oled_Pixel(int x, int y)
+{
+    if ((unsigned)x < OLED_WIDTH && (unsigned)y < OLED_HEIGHT)
+        s_buffer[(y / 8) * OLED_WIDTH + x] |= (uint8_t)(1U << (y % 8));
+}
+
+void Oled_InvertRow(uint8_t page, uint8_t width)
+{
+    unsigned i;
+    if (page < OLED_HEIGHT / 8)
+        for (i = 0; i < width && i < OLED_WIDTH; ++i) s_buffer[page * OLED_WIDTH + i] ^= 0xFFU;
+}
+
+void Oled_Line(int x, int y, int end_x, int end_y)
+{
+    int dx = end_x >= x ? end_x-x : x-end_x, sx = x < end_x ? 1 : -1;
+    int dy = end_y >= y ? y-end_y : end_y-y, sy = y < end_y ? 1 : -1;
+    int error = dx + dy;
+    for (;;) {
+        int twice = 2 * error;
+        Oled_Pixel(x,y);
+        if (x == end_x && y == end_y) break;
+        if (twice >= dy) { error += dy; x += sx; }
+        if (twice <= dx) { error += dx; y += sy; }
+    }
+}
+
+void Oled_DrawLarge(uint8_t x, uint8_t y, const char *text)
+{
+    while (*text && x <= OLED_WIDTH-10U) {
+        const uint8_t *glyph = Oled_Glyph(*text++);
+        unsigned col, row;
+        for (col = 0; col < 5; ++col)
+            for (row = 0; row < 7; ++row)
+                if (glyph[col] & (1U << row)) {
+                    int px = x + 2*col, py = y + 2*row;
+                    Oled_Pixel(px,py); Oled_Pixel(px+1,py);
+                    Oled_Pixel(px,py+1); Oled_Pixel(px+1,py+1);
+                }
+        x += 12U;
+    }
+}
+
+HAL_StatusTypeDef Oled_Update(void)
+{
+    uint8_t packet[OLED_WIDTH + 1U];
+    uint32_t page;
+
+    if (s_ready == 0U)
+    {
+        return HAL_ERROR;
+    }
+    packet[0] = 0x40U;
+    for (page = 0U; page < 8U; ++page)
+    {
+        if (Oled_Command((uint8_t)(0xB0U + page)) != HAL_OK ||
+            Oled_Command(0x00U) != HAL_OK || Oled_Command(0x10U) != HAL_OK)
+        {
+            return HAL_ERROR;
+        }
+        (void)memcpy(&packet[1], &s_buffer[page * OLED_WIDTH], OLED_WIDTH);
+        if (HAL_I2C_Master_Transmit(s_hi2c, OLED_I2C_ADDRESS, packet,
+                                    sizeof(packet), 100U) != HAL_OK)
+        {
+            s_ready = 0U;
+            return HAL_ERROR;
+        }
+    }
+    return HAL_OK;
+}
