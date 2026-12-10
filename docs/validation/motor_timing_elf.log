@@ -1,0 +1,4 @@
+PASS motor ARM ELF: reverse to forward, both CCRs zero and DIR held for 100 ms, new cap honored
+PASS motor ARM ELF: forward to reverse, both CCRs zero and DIR held for 100 ms, new cap honored
+PASS motor ARM ELF: zero limit, fresh center and no early DIR edge after restoring limit
+3/3 motor timing groups passed. Physical PWM timing remains untested.

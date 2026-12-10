@@ -30,14 +30,14 @@ void Rocker_Task(void)
             index=(index+1U)%3U;if(history_count<3) history_count++;
             for(i=0;i<2;i++) sample.raw[i]=history_count==3?Median(history[i][0],history[i][1],history[i][2]):dma[i];
             last_sample=completed;sample.sequence++;seen=1;
-        }
+        } else { seen=0;history_count=index=0; }
     }
     if(error || (running && now-started>CP_ADC_AGE_MS)) {
-        HAL_ADC_Stop_DMA(&hadc1);running=ready=0;seen=0;history_count=0;error=0;
+        HAL_ADC_Stop_DMA(&hadc1);running=ready=0;seen=0;history_count=index=0;error=0;
     }
     if(adc_ok && !running && now-last_scan>=10U) {
         last_scan=started=now;ready=0;
-        if(HAL_ADC_Start_DMA(&hadc1,(uint32_t *)(void *)dma,2)==HAL_OK) running=1;else seen=0;
+        if(HAL_ADC_Start_DMA(&hadc1,(uint32_t *)(void *)dma,2)==HAL_OK) running=1;else {seen=0;history_count=index=0;}
     }
 }
 void Rocker_Get(StickSample *out)

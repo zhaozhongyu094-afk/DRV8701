@@ -1,0 +1,8 @@
+PASS protocol vectors, malformed/range/reserved/sequence checks, CRC, original factory neutral ranges and exhaustive 12-bit joystick normalization
+PASS actual Rocker DMA: honest calibration flag, preset, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
+PASS hidden wizard: offline dead zone, all six settings and third-row RC limit
+PASS remote menu: revision ordering and wrap, explicit STOP evidence, same-tag restart windows, independent telemetry and OLED scheduling
+PASS direct control: 20 ms cadence, 251 ms and 5 min without STATE, no ACK, ADC recovery, real center, offline local editing and watchdog independence
+PASS actual two-key ISR: boot hold, bounce, release click, one-shot hold, STOP only on K2, chord capture through partial release, overflow
+PASS dashboard: actual-font 128x64 text bounds, telemetry independent of control, channel freshness, overflow, radio and watchdog diagnostics
+PASS handset radio GPIO/SPI: failed boot, ACK vs MAX_RT, PRX address restoration, timeout, disconnect, register corruption, retry without replay

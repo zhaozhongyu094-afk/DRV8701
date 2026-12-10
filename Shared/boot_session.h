@@ -2,7 +2,7 @@
 #define BOOT_SESSION_H
 /* Warm-reset monotonic backup counter plus startup timing. This is a best-effort
  * boot tag, NOT randomness/authentication. Loss of backup power can repeat the
- * counter; every boot also clears FIFOs, authorization and all peer state. */
+ * counter; every boot also clears FIFOs, sequence history and peer state. */
 static uint32_t BootSession_Next(uint32_t salt)
 {
     uint32_t n, id;

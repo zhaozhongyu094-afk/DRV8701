@@ -1,9 +1,8 @@
 PASS protocol vectors, malformed/range/reserved/sequence checks, CRC, original factory neutral ranges and exhaustive 12-bit joystick normalization
-PASS actual Rocker DMA: honest calibration flag, preset/strict profile, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
-PASS protocol vectors, malformed/range/reserved/sequence checks, CRC, original factory neutral ranges and exhaustive 12-bit joystick normalization
-PASS actual Rocker DMA: honest calibration flag, preset/strict profile, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
-PASS handset actual state machine: bounded same-transaction ARM retries, delayed STATE/RESULT, expiry without revival, terminal states/peer change, explicit arm, stale state/ADC stop, confirmation triple, navigation, guided first calibration
-PASS simple handset: uncalibrated preset, one startup ARM, neutral/fresh ADC/keys/watchdog gates, no restart after STOP/disarm/loss/rejection/reboot/settings
-PASS actual two-key ISR: boot hold, bounce, release click, one-shot hold, safe chord, driving chord STOP, queue overflow, stale foreground chord guard
-PASS dashboard: link versus authorization, ARM/ADC/refusal reasons, actual-font 128x64 bounds and no text overlap
-PASS dashboard: link versus authorization, ARM/ADC/refusal reasons, actual-font 128x64 bounds and no text overlap
+PASS actual Rocker DMA: honest calibration flag, preset, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
+PASS optional wizard: offline calibration and fourth-row RC limit
+PASS remote menu: revision ordering and wrap, explicit STOP evidence, same-tag restart windows, independent telemetry and OLED scheduling
+PASS direct control: 20 ms cadence, 251 ms and 5 min without STATE, no ACK, ADC recovery, real center, offline local editing and watchdog independence
+PASS actual two-key ISR: boot hold, bounce, release click, one-shot hold, STOP only on K2, chord capture through partial release, overflow
+PASS dashboard: actual-font 128x64 text bounds, telemetry independent of control, channel freshness, overflow, radio and watchdog diagnostics
+PASS handset radio GPIO/SPI: failed boot, ACK vs MAX_RT, PRX address restoration, timeout, disconnect, register corruption, retry without replay

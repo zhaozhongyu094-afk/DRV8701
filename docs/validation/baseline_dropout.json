@@ -1,0 +1,25 @@
+{
+  "commit": "0803db8fef8ea743e01d9bf3d1653334372cbe64",
+  "scope": "Current compiled paired ARM ELFs; virtual packet fault injection; not physical RF or Keil validation",
+  "procedure": "Pair.drive(); drop only subsequent downlink CP_STATE frames; run both firmwares 1 ms at a time with ADC and uplink continuing normally",
+  "elapsed_since_injection_ms": 234,
+  "at_stop_request": {
+    "state_age_ms": 251,
+    "adc_age_ms": 3,
+    "accepted_drive_age_ms": 4,
+    "remote_state": 5,
+    "car_mode": 3,
+    "car_locks": 0,
+    "pwm_left_permille": 268,
+    "pwm_right_permille": 178,
+    "ack_successes": 98,
+    "ack_samples": 98,
+    "uplink_drive_deliveries_since_injection": 10,
+    "dropped_state_frames": 5
+  },
+  "after_100_ms": {
+    "car_mode": 6,
+    "car_locks": 2,
+    "outputs_zero": true
+  }
+}

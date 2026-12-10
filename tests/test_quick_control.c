@@ -12,12 +12,10 @@
 #include "bsp_input.h"
 #include "fault_manager.h"
 
-#if !APP_SIMPLE_STARTUP || APP_REQUIRE_WHEEL_CALIBRATION || APP_ENABLE_CALIBRATION_WIZARD
-#error The quick-start regression suite must exercise the default project profile
+#if APP_ENABLE_CALIBRATION_WIZARD
+#error This suite checks operation with the optional wizard compiled out
 #endif
 
-/* Actual control services run against deterministic board and Flash substitutes.
- * Automatic boot ARM is a handset policy; the car still requires its handshake. */
 static uint32_t tick,irq,sample_tick,seq,counts[2];
 static int16_t output[2];
 static uint8_t fault,held;
@@ -73,15 +71,12 @@ static void boot(int clear)
     assert(flash_writes==0); /* Boot never persists invented verification. */
 }
 static ControlResult_t drive(int16_t throttle,int16_t steering)
-{return VehicleControl_AcceptDrive(VehicleControl_GetSession(),++seq,throttle,steering,0,1);}
-static void neutral(void)
+{return VehicleControl_AcceptDrive(++seq,throttle,steering,0,1);}
+static void center(void)
 {
-    unsigned i;
-    for(i=0;i<14;i++){assert(drive(0,0)<=CONTROL_PENDING);run(25,1);}
+    assert(drive(0,0)==CONTROL_OK);
     assert(state().mode==VEHICLE_MODE_REMOTE && state().output_zero);
 }
-static void arm(void)
-{assert(VehicleControl_RequestArm()==CONTROL_PENDING);neutral();}
 static void no_verification(void)
 {
     const AppParameters_t *p=Parameters_Get();unsigned i;
@@ -95,71 +90,72 @@ static void test_defaults_and_saved_map(void)
 {
     AppParameters_t p;
     boot(1);no_verification();run(1000,1);assert(state().output_zero);
-    arm();assert(drive(1000,0)==CONTROL_OK);run(350,1);
+    center();assert(drive(1000,0)==CONTROL_OK);run(350,1);
     assert(output[0]==300 && output[1]==300);counts[0]=counts[1]=10000;run(100,1);
     no_verification();
     assert(VehicleControl_RequestLimit(150,Parameters_Revision(),0)==CONTROL_OK);
     assert(output[0]==150 && output[1]==150);
     assert(VehicleControl_RequestLimit(500,Parameters_Revision(),0)==CONTROL_DENIED_CENTER);
     assert(VehicleControl_RequestLimit(501,Parameters_Revision(),0)==CONTROL_RANGE);
-    VehicleControl_RequestDisarm();run(501,1);
+    VehicleControl_WaitForCenter();run(501,1);
     p=*Parameters_Get();p.wheel[0].motor_id=1;p.wheel[1].motor_id=0;
     p.wheel[0].drive_polarity=-1;p.remote_limit=300;
     assert(Parameters_Set(&p)==HAL_OK && Parameters_Save()==HAL_OK && flash_writes>0);
     boot(0);assert(Parameters_Get()->wheel[0].motor_id==1 && Parameters_Get()->wheel[0].drive_polarity==-1);
-    arm();assert(drive(1000,1000)==CONTROL_OK);run(350,1);
+    center();assert(drive(1000,1000)==CONTROL_OK);run(350,1);
     assert(output[0]==0 && output[1]==-300 && state().left_output==300 && state().right_output==0);
     no_verification();
-    puts("PASS quick defaults/saved map/physical polarity/limits without fabricated wheel or RPM verification");
+    puts("PASS uncalibrated defaults, saved wheel map and actual polarity without fabricated RPM");
 }
 static void test_input_and_timeout(void)
 {
-    unsigned i;uint32_t session;
-    boot(1);assert(VehicleControl_RequestArm()==CONTROL_PENDING);
-    for(i=0;i<8;i++){drive(0,0);run(25,1);}
-    assert(VehicleControl_AcceptDrive(VehicleControl_GetSession(),++seq,0,0,101,1)==CONTROL_RANGE);
-    for(i=0;i<8;i++){drive(0,0);run(25,1);}
-    assert(state().mode==VEHICLE_MODE_ARM_WAIT && state().output_zero);
-    assert(VehicleControl_AcceptDrive(VehicleControl_GetSession(),seq,0,0,0,1)==CONTROL_DENIED_MODE);
-    assert(VehicleControl_AcceptDrive(VehicleControl_GetSession(),++seq,0,0,0,0)==CONTROL_RANGE);
-    assert(VehicleControl_AcceptDrive(VehicleControl_GetSession(),++seq,1001,0,0,1)==CONTROL_RANGE);
-    assert(drive(1000,0)==CONTROL_PENDING && state().output_zero);neutral();
-    session=VehicleControl_GetSession();assert(drive(1000,0)==CONTROL_OK);run(300,1);
+    unsigned i;
+    boot(1);
+    assert(VehicleControl_AcceptDrive(++seq,0,0,76,1)==CONTROL_RANGE);
+    assert(VehicleControl_AcceptDrive(++seq,0,0,0,0)==CONTROL_RANGE);
+    assert(VehicleControl_AcceptDrive(++seq,1001,0,0,1)==CONTROL_RANGE);
+    assert(drive(1000,0)==CONTROL_DENIED_CENTER && state().output_zero);center();
+    assert(drive(1000,0)==CONTROL_OK);run(300,1);
     assert(output[0]==300 && output[1]==300);
-    assert(VehicleControl_AcceptDrive(session,seq,1000,0,0,1)==CONTROL_DENIED_MODE);
-    assert(VehicleControl_AcceptDrive(session+1,++seq,1000,0,0,1)==CONTROL_DENIED_MODE);
-    assert(VehicleControl_AcceptDrive(session,++seq,1000,0,101,1)==CONTROL_RANGE);
+    assert(VehicleControl_AcceptDrive(seq,1000,0,0,1)==CONTROL_DENIED_MODE);
+    assert(VehicleControl_AcceptDrive(++seq,1000,0,76,1)==CONTROL_RANGE);
     run(199,0);assert(state().mode==VEHICLE_MODE_REMOTE);run(1,0);
-    assert(state().lock_mask&VEHICLE_STOP_LINK);assert(state().output_zero && !VehicleControl_GetSession());
+    assert(state().link_lost && !state().lock_mask && state().output_zero);
     MotorControl_CommandSigned(MOTOR_1,300);MotorControl_Task10ms();
-    assert(state().output_zero && VehicleControl_RequestArm()==CONTROL_DENIED_MODE);
-    assert(VehicleControl_AcceptDrive(session,++seq,1000,0,0,1)==CONTROL_DENIED_MODE);
-    run(1000,1);assert(state().mode==VEHICLE_MODE_LOCKED);
-    puts("PASS quick neutral/ADC/range/session/replay rejection and independent 500 ms expiry remain enforced");
+    assert(state().output_zero && !VehicleControl_IsRemoteLinkOk());
+    for(i=0;i<40;i++) {
+        assert(drive(1000,0)==CONTROL_DENIED_CENTER);run(25,1);
+        assert(state().mode==VEHICLE_MODE_STANDBY && state().output_zero);
+    }
+    assert(state().link_age_ms==1500);
+    center();assert(drive(600,0)==CONTROL_OK);run(100,1);assert(output[0]>0);
+    puts("PASS invalid/stale/duplicate input rejection and automatic recovery only after fresh center");
 }
 static void test_stop_and_fault(void)
 {
     uint8_t mask;
-    boot(1);arm();assert(drive(1000,0)==CONTROL_OK);run(100,1);
+    boot(1);center();assert(drive(1000,0)==CONTROL_OK);run(100,1);
     VehicleControl_RequestStop(VEHICLE_STOP_REMOTE);
     assert(state().output_zero && state().mode==VEHICLE_MODE_LOCKED);
     run(1000,1);assert(state().mode==VEHICLE_MODE_LOCKED);
-    assert(VehicleControl_RequestArm()==CONTROL_DENIED_MODE);
+    VehicleControl_WaitForCenter();
+    assert(drive(0,0)==CONTROL_DENIED_MODE && state().lock_mask==VEHICLE_STOP_REMOTE);
     held=BSP_INPUT_KEY4;assert(VehicleControl_RequestUnlock()==CONTROL_DENIED_MODE);
     held=0;assert(VehicleControl_RequestUnlock()==CONTROL_OK);
-    arm();assert(drive(1000,0)==CONTROL_OK);run(100,1);held=BSP_INPUT_KEY4;
+    assert(drive(1000,0)==CONTROL_DENIED_CENTER);
+    center();assert(drive(1000,0)==CONTROL_OK);run(100,1);held=BSP_INPUT_KEY4;
     MotorControl_Task10ms();assert(state().output_zero);
     VehicleControl_RequestStop(VEHICLE_STOP_KEY);held=0;run(1000,1);
     assert(state().mode==VEHICLE_MODE_LOCKED);
     for(mask=1;mask<=2;mask++) {
-        boot(1);fault=mask;assert(VehicleControl_RequestArm()==CONTROL_DENIED_FAULT);
-        fault=0;arm();assert(drive(1000,0)==CONTROL_OK);run(100,1);
+        boot(1);fault=mask;assert(drive(0,0)==CONTROL_DENIED_FAULT);
+        fault=0;center();assert(drive(1000,0)==CONTROL_OK);run(100,1);
         fault=mask;MotorControl_Task10ms();assert(state().output_zero);
         VehicleControl_Task10ms();assert(state().lock_mask&VEHICLE_STOP_FAULT);
         assert(VehicleControl_RequestUnlock()==CONTROL_DENIED_FAULT);
         fault=0;run(1000,1);assert(state().mode==VEHICLE_MODE_LOCKED);
     }
-    puts("PASS quick STOP/raw K4/either driver fault still inhibit both wheels and never self-unlock");
+    puts("PASS explicit STOP, raw K4 and either driver fault inhibit both wheels and never self-unlock");
 }
 static void test_disabled_wizard_and_invalid_config(void)
 {
@@ -173,22 +169,24 @@ static void test_disabled_wizard_and_invalid_config(void)
     p=*Parameters_Get();p.wheel_verified=1;assert(Parameters_Set(&p)==HAL_ERROR);no_verification();
     p=*Parameters_Get();p.wheel[1].motor_id=p.wheel[0].motor_id;
     assert(Parameters_Set(&p)==HAL_ERROR);
-    arm();assert(drive(1000,0)==CONTROL_OK);run(100,1);
+    center();assert(drive(1000,0)==CONTROL_OK);run(100,1);
     assert(WheelCalibration_Begin()==CONTROL_UNSUPPORTED);
     assert(state().mode==VEHICLE_MODE_REMOTE && output[0]>0 && output[1]>0);
     /* Inject an invalid in-RAM field to verify the final gate repeats validation. */
     injected=(AppParameters_t *)(void *)Parameters_Get();injected->wheel[0].drive_polarity=0;
     assert(!VehicleControl_OutputAllowed(0) && !VehicleControl_OutputAllowed(1));
     MotorControl_Task10ms();assert(output[0]==0 && output[1]==0);
-    VehicleControl_RequestDisarm();assert(VehicleControl_RequestArm()==CONTROL_DENIED_CONFIG);
+    VehicleControl_WaitForCenter();assert(drive(0,0)==CONTROL_DENIED_CONFIG);
     injected->wheel[0].drive_polarity=APP_VEHICLE_LEFT_POLARITY;
     assert(VehicleControl_RequestLimit(0,Parameters_Revision(),0)==CONTROL_OK);
-    assert(VehicleControl_RequestArm()==CONTROL_DENIED_CONFIG);no_verification();
-    puts("PASS quick wizard disabled/no fake flags/zero limit/structural validation at ARM and final gate");
+    assert(drive(0,0)==CONTROL_DENIED_CONFIG);no_verification();
+    assert(VehicleControl_RequestLimit(300,Parameters_Revision(),0)==CONTROL_OK);
+    assert(drive(1000,0)==CONTROL_DENIED_CENTER && state().output_zero);center();
+    puts("PASS wizard disabled, zero limit and structural validation at command and output gates");
 }
 int main(void)
 {
     assert(mmap((void *)0x08000000,65536,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED,-1,0)!=(void *)-1);
     test_defaults_and_saved_map();test_input_and_timeout();test_stop_and_fault();test_disabled_wizard_and_invalid_config();
-    puts("All default quick-start control tests passed.");return 0;
+    puts("All control tests with the wizard disabled passed.");return 0;
 }

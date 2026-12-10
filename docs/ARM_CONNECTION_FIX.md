@@ -1,3 +1,5 @@
+> 本文记录 1.8.x 的历史问题。当前驾驶与失联恢复行为见 [1.9 实施记录](IMPLEMENTATION.md)。
+
 # ARM 连接修复记录 · 1.8.2-dev
 
 问题反馈：遥控经常无法完成连接或授权。检查基线为 `dff29039ab2f6a1b68e7b71ef7f99e85aefcb0af`（1.8.1-dev），并对照原程序 `ad4dce3fc60ffbb5356fcaf8b7c430161fb4e1c1` 的摇杆处理。

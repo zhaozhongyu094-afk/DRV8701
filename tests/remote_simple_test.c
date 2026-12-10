@@ -1,94 +1,85 @@
-/* Reuse the radio/HAL fixtures; execute the real Menu.c in the simple profile. */
 #define REMOTE_MENU_HARNESS_ONLY
 #include "remote_menu_test.c"
 
-static void automatic_arm(void)
+static void one_way_driving(void)
 {
-    assert(!config.cal_valid && HandsetParameters_InputReady(&config));
-    assert(auto_arm_pending && state==H_STANDBY);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);
-    run(25);assert(txn.type==CP_ARM && sent[2]==CP_ARM && !auto_arm_pending);
-    assert(state==H_ARM_WAIT && !active_session);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);assert(state==H_ARM_WAIT);
-    result(CP_ARM,txn.seq,CP_PENDING);
-    state_frame(CP_ARM_WAIT,77,CP_STATUS_OUTPUT_ZERO);
-    run(25);assert(sent[2]==CP_DRIVE && Cp_Get32(sent+16)==77 && !Cp_Get16(sent+20));
-    state_frame(CP_REMOTE,77,CP_STATUS_OUTPUT_ZERO);assert(state==H_ARMED);
-    /* Reusing the authorization sample must not produce motion. */
-    input.throttle=600;tick+=25;Handset_Task();
-    assert(sent[2]==CP_DRIVE && !Cp_Get16(sent+20));
-    run(25);assert(sent[2]==CP_DRIVE && Cp_Get16(sent+20)==600);
-    assert(!config.cal_valid);
+    unsigned i;
+    setup();assert(!config.cal_valid && !car.boot);
+    input.throttle=125;run(1);assert(state==H_CENTER && sent[2]==CP_PAUSE);
+    assert(!Cp_Get32(sent+8) && !Cp_Get32(sent+16) && !tx_count[CP_DRIVE]);
+    input.throttle=0;run(19);assert(!tx_count[CP_DRIVE]);
+    run(1);assert(sent[2]==CP_DRIVE && !Cp_Get16(sent+20) && state==H_DRIVE);
+    assert(Cp_Get32(sent+12)==2 && sent[3]==CP_FLAG_ADC_VALID);
+    input.throttle=527;input.steering=-640;input.age_ms=9;
+    state_frame(CP_REMOTE,20,0);
+    for(i=0;i<12;i++) run(20);
+    run(11);assert(tick-car.received[0]==251 && state==H_DRIVE && !tx_count[CP_STOP]);
+    run(9);assert(sent[2]==CP_DRIVE && Cp_Get16(sent+20)==527 && (int16_t)Cp_Get16(sent+22)==-640);
+    assert(Cp_Get16(sent+24)==9 && tx_count[CP_DRIVE]==14);
+    tx_outcome=2;
+    for(i=0;i<300U*50U;i++) {
+        run(20);
+        assert(sent[2]==CP_DRIVE && Cp_Get16(sent+20)==527 && !Cp_Get32(sent+8));
+    }
+    assert(state==H_DRIVE && ack_count==100 && !ack_sum && !tx_count[CP_STOP]);
+    assert(tx_rate==50 && watchdog_feeds && reset_flags==0x20000000UL && test_iwdg.KR==0xAAAAU);
+    event=KEY_K1_HOLD;run(20);assert(sent[2]==CP_DRIVE && state==H_DRIVE);
+    event=KEY_OVERFLOW;run(20);assert(!tx_count[CP_STOP] && state==H_DRIVE);
+    event=KEY_K1_CLICK;run(20);assert(page==2);
+    event=KEY_K1_HOLD;run(20);assert(detail && !tx_count[CP_STOP]);
+    event=KEY_K2_CLICK;run(20);assert(page==0 && !detail);
 }
-static void confirm_stop_and_unlock(void)
+static void valid_input_only(void)
 {
-    assert(state==H_STOP_PENDING && !active_session && !auto_arm_pending);
-    result(CP_STOP,txn.seq,CP_OK);
-    state_frame(CP_LOCKED,0,CP_STATUS_OUTPUT_ZERO);wheels(0,0);
-    Handset_Task();assert(state==H_LOCKED && stop_confirmed);
-    input.throttle=input.steering=0;
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);
-    assert(state==H_STANDBY && !txn.type && !active_session && !auto_arm_pending);
-    assert(sent[2]!=CP_ARM && sent[2]!=CP_DRIVE);
+    setup();input.raw_valid=input.valid=0;run(20);
+    assert(sent[2]==CP_PAUSE && !sent[3] && !tx_count[CP_DRIVE] && state==H_WAIT);
+    input.raw_valid=input.valid=1;input.throttle=1;run(20);assert(sent[2]==CP_PAUSE && state==H_CENTER);
+    input.throttle=0;queue_fail=1;run(20);assert(need_center);
+    queue_fail=0;input.throttle=1000;run(20);assert(sent[2]==CP_PAUSE);
+    input.throttle=0;run(20);assert(sent[2]==CP_DRIVE && !need_center);
+    input.throttle=600;input.age_ms=CP_ADC_AGE_MS+1;run(20);
+    assert(state==H_WAIT && sent[2]==CP_PAUSE && !sent[3] && !tx_count[CP_STOP]);
+    input.age_ms=0;run(20);assert(state==H_CENTER && sent[2]==CP_PAUSE);
+    input.throttle=0;run(20);assert(state==H_DRIVE && sent[2]==CP_DRIVE);
+    input.throttle=500;run(101);assert(state==H_CENTER && sent[2]==CP_PAUSE);
+    input.throttle=0;watchdog_ready=0;run(20);assert(sent[2]==CP_DRIVE && !watchdog_ready);
+    input.throttle=300;run(20);assert(sent[2]==CP_DRIVE && Cp_Get16(sent+20)==300 && !tx_count[CP_STOP]);
 }
-static void initial_gates(void)
+static void local_settings(void)
 {
-    setup();input.throttle=300;run(25);assert(!txn.type && auto_arm_pending && state==H_STANDBY);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);assert(!strcmp(message,"CENTER STICKS"));
-    assert(SafeSettings());Keys(KEY_CHORD);assert(screen==1 && !auto_arm_pending);
-    Keys(KEY_CHORD);assert(!screen);input.throttle=0;run(25);assert(!txn.type);
-    setup();input.throttle=300;run(25);assert(!txn.type && auto_arm_pending);
-    input.throttle=0;run(25);assert(txn.type==CP_ARM);
-    setup();input.valid=input.raw_valid=0;run(25);assert(!txn.type && auto_arm_pending);
-    assert(strcmp(message,"CAL REQUIRED"));
-    setup();input.raw_valid=0;run(25);assert(!txn.type); /* inconsistent validity cannot grant */
-    setup();input.age_ms=CP_ADC_AGE_MS+1;run(25);assert(!txn.type);
-    setup();held=1;run(25);assert(!txn.type);held=0;run(25);assert(txn.type==CP_ARM);
-    setup();watchdog_ready=0;run(25);assert(!txn.type && !auto_arm_pending && state==H_LOCKED);
-    watchdog_ready=1;state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type);
-    setup();event=KEY_STOP;run(25);assert(txn.type==CP_STOP && !auto_arm_pending);
+    unsigned i;uint16_t d0,d1;
+    setup();run(20);input.throttle=480;held=3;run(20);
+    assert(sent[2]==CP_PAUSE && need_center);
+    event=KEY_CHORD;run(20);assert(state==H_SETTINGS && sent[2]==CP_PAUSE);
+    held=0;
+    if(APP_ENABLE_CALIBRATION_WIZARD) {event=KEY_K2_CLICK;run(20);}
+    event=KEY_K1_HOLD;run(20);
+    d0=config.deadband[0];d1=config.deadband[1];
+    assert(screen==2 && edit==1);event=KEY_K2_CLICK;run(20);event=KEY_K1_HOLD;run(20);
+    assert(config.deadband[0]==d0+10 && config.deadband[1]==d1+10 && !config.cal_valid);
+    event=KEY_K1_HOLD;run(20);assert(saves==1);
+    state_frame(CP_LOCKED,30,CP_STATUS_OUTPUT_ZERO);
+    for(i=0;i<70;i++) {run(20);assert(state==H_SETTINGS && sent[2]==CP_PAUSE);}
+    event=KEY_CHORD;run(20);assert(state==H_CENTER && sent[2]==CP_PAUSE);
+    run(20);assert(state==H_CENTER && sent[2]==CP_PAUSE);
+    input.throttle=0;run(20);assert(state==H_DRIVE && !tx_count[CP_STOP]);
 }
-static void no_automatic_restart(void)
+static void center_fence_after_exit(void)
 {
-    setup();automatic_arm();Keys(KEY_STOP);confirm_stop_and_unlock();
-    setup();automatic_arm();input.valid=input.raw_valid=0;run(25);assert(sent[2]!=CP_DRIVE);
-    input.valid=input.raw_valid=1;confirm_stop_and_unlock();
-    setup();automatic_arm();tick+=CP_STATE_AGE_MS+1;Handset_Task();confirm_stop_and_unlock();
-    setup();automatic_arm();held=1;Keys(KEY_K1_HOLD);held=0;assert(txn.type==CP_DISARM);
-    result(CP_DISARM,txn.seq,CP_OK);input.throttle=0;
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);
-    assert(state==H_STANDBY && !auto_arm_pending && !txn.type && sent[2]!=CP_ARM);
-    setup();run(25);result(CP_ARM,txn.seq,CP_DENIED_CONFIG);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type && !auto_arm_pending);
-    setup();run(25);
-    {unsigned i;for(i=0;i<124;i++)run(25);}
-    assert(!txn.type && !active_session && !auto_arm_pending && !tx_count[CP_STOP]);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type && !auto_arm_pending);
-}
-static void discovery_and_settings(void)
-{
-    CpFrame f;HandsetView v;uint8_t i;uint16_t original_deadband;
-    /* Before the first ARM, discovery gaps preserve the unused opportunity;
-     * once a request starts, no timeout/STOP may create another opportunity. */
-    tick=100;Handset_Init();run(25);assert(auto_arm_pending && !txn.type && sent[2]==CP_HELLO);
-    setup();input.throttle=300;run(CP_STATE_AGE_MS+1);
-    assert(auto_arm_pending && state==H_WAIT && !txn.type && !tx_count[CP_ARM] && !tx_count[CP_DRIVE]);
-    input.throttle=0;state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(txn.type==CP_ARM && !auto_arm_pending);
-    setup();Cp_Init(&f,CP_HELLO_RSP,3003,1001,1,0);
-    Cp_Put32(f.payload,CP_CAPABILITIES);Cp_Put16(f.payload+4,500);incoming_frame(&f);
-    assert(!auto_arm_pending && car.boot==3003);
-    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type);
-    setup();Keys(KEY_CHORD);assert(screen==1 && !auto_arm_pending && SettingsCount()==6);
-    for(i=0;i<SettingsCount();i++) assert(settings_items[i]!=0);
-    memset(&v,0,sizeof(v));Modal(&v);assert(!strcmp(v.lines[0],">DEAD ZONE"));
-    original_deadband=config.deadband[0];Keys(KEY_K1_HOLD);assert(screen==2 && edit==1);
-    Keys(KEY_K2_CLICK);Keys(KEY_K1_HOLD);assert(!config.cal_valid && config.deadband[0]==original_deadband+10);
-    Keys(KEY_CHORD);run(25);assert(!screen && !txn.type && !auto_arm_pending);
+    setup();run(20);event=KEY_CHORD;run(20);assert(sent[2]==CP_PAUSE);
+    event=KEY_CHORD;run(20);assert(sent[2]==CP_PAUSE && state==H_CENTER);
+    /* A still-valid neutral captured in settings cannot re-enable a command.
+     * The new centered sample must itself be sent successfully. */
+    tick+=20;Handset_Task();assert(sent[2]==CP_PAUSE && state==H_CENTER);
+    input.steering=150;run(20);assert(sent[2]==CP_PAUSE && state==H_CENTER);
+    input.steering=0;queue_fail=1;run(20);assert(state==H_CENTER);
+    queue_fail=0;input.throttle=155;run(20);assert(sent[2]==CP_PAUSE && state==H_CENTER);
+    input.throttle=0;run(20);assert(sent[2]==CP_DRIVE && !Cp_Get32(sent+20));
+    input.throttle=155;run(20);assert(sent[2]==CP_DRIVE && Cp_Get16(sent+20)==155);
 }
 int main(void)
 {
-    assert(APP_SIMPLE_STARTUP && APP_AUTO_ARM_ON_POWERUP && !APP_REQUIRE_STICK_CALIBRATION && !APP_ENABLE_CALIBRATION_WIZARD);
-    setup();automatic_arm();initial_gates();no_automatic_restart();discovery_and_settings();
-    puts("PASS simple handset: uncalibrated preset, one startup ARM, neutral/fresh ADC/keys/watchdog gates, no restart after STOP/disarm/loss/rejection/reboot/settings");
+    one_way_driving();valid_input_only();local_settings();center_fence_after_exit();
+    puts("PASS direct control: 20 ms cadence, 251 ms and 5 min without STATE, no ACK, ADC recovery, real center, offline local editing and watchdog independence");
     return 0;
 }

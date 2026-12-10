@@ -161,8 +161,8 @@ HAL_StatusTypeDef Parameters_SetRemoteLimit(uint16_t permille)
     uint32_t irq;
     if(permille>APP_MOTOR_MAX_DUTY_PERMILLE) return HAL_ERROR;
     irq=__get_PRIMASK(); __disable_irq();
-    /* Direct internal callers cannot increase/zero the cap in an armed session.
-       The public VehicleControl request must revoke authority before this write. */
+    /* The control service stops both wheels before raising or zeroing a cap.
+     * Lowering a nonzero cap is applied immediately to live outputs. */
     if((permille>s_active.remote_limit || !permille) && !VehicleControl_CanEditConfiguration()) {
         __set_PRIMASK(irq); return HAL_ERROR;
     }
@@ -201,7 +201,13 @@ HAL_StatusTypeDef Parameters_Save(void)
         result=HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD,page+i,Read16(r+i));
     /* Verify data and CRC before commit; the preceding page is never erased. */
     if(result==HAL_OK && memcmp((const void *)page,r,40)!=0) result=HAL_ERROR;
-    if(result==HAL_OK) result=HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD,page+40,COMMIT_TAG);
+    if(result==HAL_OK) {
+        result=HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD,page+40,COMMIT_TAG);
+        /* HAL waits after writing the halfword. A late error can leave a
+         * complete record that boot will use. Check all programmed bytes
+         * before accepting it, then use the normal boot decoder below. */
+        if(result!=HAL_OK && memcmp((const void *)page,r,42)==0) result=HAL_OK;
+    }
     (void)HAL_FLASH_Lock();
     if(result!=HAL_OK || !DecodeRecord(page,&check,&check_seq,&check_rev) ||
        check_seq!=seq || check_rev!=s_revision) return HAL_ERROR;

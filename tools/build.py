@@ -60,9 +60,7 @@ def build(target, cc, jobs):
 
     # Record resolved shared switches from the same preprocessor as the firmware.
     # Native ELF tests use this evidence instead of guessing a profile from source text.
-    switches = ['APP_SIMPLE_STARTUP', 'APP_ENABLE_CALIBRATION_WIZARD',
-                'APP_REQUIRE_WHEEL_CALIBRATION', 'APP_REQUIRE_STICK_CALIBRATION',
-                'APP_AUTO_ARM_ON_POWERUP']
+    switches = ['APP_ENABLE_CALIBRATION_WIZARD']
     config_probe = output / 'project_switches.c'
     probe = ['#include "project_config.h"']
     for switch in switches:

@@ -20,8 +20,12 @@ static volatile uint8_t s_initialized;
 static volatile uint32_t s_control_tick, s_safety_tick;
 static uint32_t s_power_tick, s_ui_tick, s_completed_tick, s_watchdog_tick;
 static uint32_t s_last_fault_tick;
+static uint32_t s_reset_flags;
 static uint8_t s_sound_armed, s_key4_ms, s_key4_issued;
 static AppHealth_t s_health;
+#if APP_FEATURE_WATCHDOG
+static uint8_t s_watchdog_started;
+#endif
 
 static void App_FaultFeedback(void)
 {
@@ -37,19 +41,22 @@ static uint8_t App_StartWatchdog(void)
 {
 #if APP_FEATURE_WATCHDOG
     uint32_t start=HAL_GetTick();
+    s_watchdog_started=0U;
     RCC->CSR |= RCC_CSR_LSION;
     while ((RCC->CSR&RCC_CSR_LSIRDY)==0U) {
         if (HAL_GetTick()-start>100U) return 0U;
     }
+    /* Start the watchdog clock domain before programming its shadow registers. */
+    IWDG->KR=0xCCCCU;
+    s_watchdog_started=1U;
     IWDG->KR=0x5555U;
     IWDG->PR=4U;       /* /64; 625 ticks is nominally 1 s at 40 kHz LSI. */
     IWDG->RLR=624U;    /* LSI tolerance and reset/output timing need bench checks. */
     start=HAL_GetTick();
-    while (IWDG->SR!=0U) {
+    while (IWDG->SR & (IWDG_SR_PVU | IWDG_SR_RVU)) {
         if (HAL_GetTick()-start>100U) return 0U;
     }
     IWDG->KR=0xAAAAU;
-    IWDG->KR=0xCCCCU;
     return 1U;
 #else
     return 0U;
@@ -60,7 +67,9 @@ static void App_ServiceWatchdog(void)
 #if APP_FEATURE_WATCHDOG
     uint32_t now=HAL_GetTick();
     VehicleStatus_t state;
-    if (!s_health.watchdog_ready || now-s_watchdog_tick<50U) return;
+    /* Once started, IWDG cannot be disabled. A register-update timeout stays
+     * visible as WD FAIL, but healthy work still services the running timer. */
+    if (!s_watchdog_started || now-s_watchdog_tick<50U) return;
     VehicleControl_GetStatus(&state);
     /* New completed control work AND live independent safety ticks are required. */
     if (now-s_completed_tick>APP_CONTROL_DEADLINE_MS || now-s_safety_tick>2U ||
@@ -73,6 +82,9 @@ static void App_ServiceWatchdog(void)
 void App_Init(void)
 {
     s_initialized=0U;
+    s_reset_flags=RCC->CSR & (RCC_CSR_PINRSTF | RCC_CSR_PORRSTF | RCC_CSR_SFTRSTF |
+                            RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_LPWRRSTF);
+    RCC->CSR |= RCC_CSR_RMVF;
     (void)memset(&s_health,0,sizeof(s_health));
     s_key4_ms=s_key4_issued=0U;
     BspMotor_Init(); BspEncoder_Init(); BspInput_Init();
@@ -81,10 +93,8 @@ void App_Init(void)
     MotorControl_SetFaultMask(FaultManager_InhibitMask());
     PowerMonitor_Init(); Communication_Init(); Panel_Init(); Ui_Init();
     BspMotor_StopAll();
+    /* Initialization failures are reported independently of runtime deadlines. */
     s_health.watchdog_ready=App_StartWatchdog();
-#if APP_FEATURE_WATCHDOG
-    if (!s_health.watchdog_ready) VehicleControl_RequestStop(VEHICLE_STOP_OVERRUN);
-#endif
     s_last_fault_tick=HAL_GetTick();
     s_control_tick=s_completed_tick=s_safety_tick=s_power_tick=s_ui_tick=s_watchdog_tick=s_last_fault_tick;
     s_sound_armed=0U;
@@ -150,5 +160,6 @@ void App_FaultInputChanged(uint16_t gpio_pin)
 {
     if (s_initialized) FaultManager_OnInterrupt(gpio_pin);
 }
-uint8_t App_GetSelectedMotor(void) { return 0U; /* Legacy diagnostic ABI; no wheel selection. */ }
+uint32_t App_ResetFlags(void) { return s_reset_flags; }
+uint8_t App_WatchdogReady(void) { return s_health.watchdog_ready; }
 void App_GetHealth(AppHealth_t *health) { if (health) *health=s_health; }

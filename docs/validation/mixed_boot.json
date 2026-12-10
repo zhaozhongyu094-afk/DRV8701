@@ -1,0 +1,50 @@
+{
+  "scope": "ARM ELF and simulated receiving FIFO. Ages in ms, normalized throttle per mille. No hardware.",
+  "cases": {
+    "pause": "B driving at 800, then B PAUSE plus retired A throttle 900",
+    "current": "B driving at 800, then B throttle 300 plus retired A throttle 900",
+    "reboot": "A driving at 800, then new B throttle 700 plus A throttle 900"
+  },
+  "before": {
+    "sha256": "154600c939c539539b562ec55c33d9bb506ce60b9fd4fd088855ce2b0852de8f",
+    "pause": {
+      "mode": 3,
+      "zero": false,
+      "age": 14,
+      "throttle": 800
+    },
+    "current": {
+      "mode": 3,
+      "zero": false,
+      "age": 14,
+      "throttle": 800
+    },
+    "reboot": {
+      "mode": 3,
+      "zero": false,
+      "age": 10,
+      "throttle": 900
+    }
+  },
+  "after": {
+    "sha256": "3ce833ee50522baa39cf1f8d8dd36840aedc78e033ff06c5ea785b75924e9f4b",
+    "pause": {
+      "mode": 1,
+      "zero": true,
+      "age": 14,
+      "throttle": 0
+    },
+    "current": {
+      "mode": 3,
+      "zero": false,
+      "age": 4,
+      "throttle": 300
+    },
+    "reboot": {
+      "mode": 1,
+      "zero": true,
+      "age": 20,
+      "throttle": 0
+    }
+  }
+}

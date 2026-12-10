@@ -9,4 +9,7 @@ PASS paired ARM ELFs: delayed ARM_WAIT STATE can arrive after a newer state with
 PASS paired ARM ELFs: duplicate ARM transactions in ARM_WAIT and REMOTE neither issue a new session nor restart motion
 PASS paired ARM ELFs: long-K2 STOP preempts ARM retries and retries its own lost uplink until confirmed
 PASS paired ARM ELFs: initial HELLO after local zero-output ARM returns to standby and obtains a new session without LINK lock
+PASS paired ARM ELFs: assumed 3ms PRX recovery / four 165us attempts at 415us spacing, all ten task phases; max STATE age 50ms; STOP retry still confirms
+PASS ARM ELF reply queue: two-tick guard, request-only TX, BUSY/error retention, 10ms stale expiry, STOP priority and peer isolation
+PASS ARM ELF reply queue: due ordinary reply cannot enter PTX ahead of a STOP already in the RX FIFO
 All paired virtual-link checks passed; real RF/ADC/electrical timing remain bench tests.

@@ -1,15 +1,18 @@
-PASS boot/explicit ARM/new session/neutral/ratio mixing/strict limit/timeout ISR/stop lock
-PASS rejected stale/duplicate ADC frames reset ARM neutral qualification
-PASS reverse deadtime/both-wheel fault/maintenance ownership
+PASS default drive, ratio mixing, limit, 500ms ISR expiry without lock, fresh center recovery and K4
+PASS ADC validity and age, rejected duplicates, first post-gap sample, restart and new input sequence
+PASS reverse deadtime, both-wheel fault and exclusive local maintenance
+PASS parked input and PWM required for local settings, optional calibration, remote limit and save
 PASS full left/right correction/retest/independent encoder map/CPR/apply/save/valid signed RPM
 PASS encoder skip retains only trusted complete data; corrections and failed rounds invalidate stale/partial data
 PASS every erase/program/commit failure preserves previous Flash record
 PASS Flash sequence wrap and exact revision matching including UINT32_MAX
 PASS legacy polarity migration retains old page and never invents verification
-PASS tick wrap/aborted calibration has no partial apply
+PASS tick and sequence wrap, cancellation without lock and preserved real stop during calibration
+PASS calibration retry after abort, actual failed save, reboot and verified commit after HAL timeout
+PASS reverse-to-forward DIR stays unchanged through zero, 100 ms deadtime and limit edits
 All control tests passed.
-PASS quick defaults/saved map/physical polarity/limits without fabricated wheel or RPM verification
-PASS quick neutral/ADC/range/session/replay rejection and independent 500 ms expiry remain enforced
-PASS quick STOP/raw K4/either driver fault still inhibit both wheels and never self-unlock
-PASS quick wizard disabled/no fake flags/zero limit/structural validation at ARM and final gate
-All default quick-start control tests passed.
+PASS uncalibrated defaults, saved wheel map and actual polarity without fabricated RPM
+PASS invalid/stale/duplicate input rejection and automatic recovery only after fresh center
+PASS explicit STOP, raw K4 and either driver fault inhibit both wheels and never self-unlock
+PASS wizard disabled, zero limit and structural validation at command and output gates
+All control tests with the wizard disabled passed.

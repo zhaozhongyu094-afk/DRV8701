@@ -1,18 +1,17 @@
-PASS paired ARM ELFs: automatic initial ARM under configured calibration policy, honest flags and no boot motion
-PASS paired ARM ELFs: continuous ADC -> differential outputs, page navigation, long K2 STOP with matching RESULT + zero/lock snapshots
-PASS paired ARM ELFs: STOP then local unlock does not reuse the one-time automatic ARM
-PASS paired ARM ELFs: stalled ADC acquisition inhibits remote driving and stops the car
-PASS paired ARM ELFs: disconnected STOP remains unconfirmed; car expires driving; reconnect never resumes motion
-PASS paired ARM ELFs: deflected power-up cannot ARM; returning to neutral permits initial startup
-PASS paired ARM ELFs: missing initial ADC samples cannot trigger automatic ARM
-PASS paired ARM ELFs: STOP held through initial connection prevents automatic ARM
-PASS paired ARM ELFs: manual DISARM stays disarmed; explicit K1 can re-arm later
-PASS paired ARM ELFs: first ARM uplink loss retries the same transaction and reaches REMOTE without STOP/lock
-PASS paired ARM ELFs: lost ARM RESULT recovers through fresh ARM_WAIT STATE with the original session
-PASS paired ARM ELFs: first ARM_WAIT STATE loss recovers on the next fresh state
-PASS paired ARM ELFs: delayed ARM_WAIT STATE can arrive after a newer state without rolling back authorization
-PASS paired ARM ELFs: duplicate ARM transactions in ARM_WAIT and REMOTE neither issue a new session nor restart motion
-PASS paired ARM ELFs: long-K2 STOP preempts ARM retries and retries its own lost uplink until confirmed
-PASS paired ARM ELFs: initial HELLO after local zero-output ARM returns to standby and obtains a new session without LINK lock
-PASS paired ARM ELFs: STATE-only dropout before any ARM preserves the unused initial startup opportunity
-All paired virtual-link checks passed; real RF/ADC/electrical timing remain bench tests.
+PASS STATE only dropout: controls change sign without STOP, snapshot {"accepted_drive_age_ms": 14, "ack_count": 50, "ack_ok": 50, "adc_age_ms": 3, "car_mode": 3, "dropped_states": 6, "handset_state": 3, "left": 268, "locks": 0, "lost_state_replies": 0, "phase_car_tick": 4, "remote_tick": 984, "right": 178, "state_age_ms": 251}
+PASS one-way uplink from boot, no discovery or telemetry available
+PASS uplink interrupted: nonzero at 499 ms, zero at 500 ms, no latch or restart with deflected input, recovery after fresh center
+PASS ADC outage pauses without fabricated center; recovery requires physical center
+PASS boot with deflection, car reboot, handset reboot, old packet replay, IWDG setup write order
+PASS no ADC samples at startup cannot release the center wait
+PASS late peer, all three rail IDs delivered; invalid samples and uncalibrated RPM remain invalid
+PASS page and long K1 preserve control, deliberate long K2 stays locked until local release and center
+PASS offline explicit STOP not reported as confirmed
+PASS offline chord enters local settings, staggered release and link changes cannot trigger STOP
+PASS actual offline button/ADC calibration, Flash halfword program model and restored HSP2 after reboot
+PASS RC LIMIT 30.0 to 32.5 percent, dropped RESULT, idempotent retry, save and reload
+PASS unconfirmed configuration times out without STOP, unintended save or a driving lock
+PASS ARM ELF reply queue: two-tick guard, request-only TX, BUSY/error retention, 10ms stale expiry, STOP priority and peer isolation
+PASS ARM ELF reply queue: due ordinary reply cannot enter PTX ahead of a STOP already in the RX FIFO
+PASS paired ARM ELFs: assumed 3ms PRX recovery / four 165us attempts at 415us spacing, all ten task phases; max STATE age 40ms; STOP retry still confirms
+PASS paired virtual link regression; not an RF measurement.

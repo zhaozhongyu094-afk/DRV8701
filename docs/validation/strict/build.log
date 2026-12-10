@@ -1,5 +1,5 @@
-car:   46180	    132	   9728	  56040	   dae8	/workspace/scratch/dcbb58d743ea/DRV8701/build/car/DRV8701_F103.elf
-handheld:   30852	    108	   6560	  37520	   9290	/workspace/scratch/dcbb58d743ea/DRV8701/build/handheld/Handheld_F103.elf
+car:   46048	    132	   9768	  55948	   da8c	build/car/DRV8701_F103.elf
+handheld:   30868	    108	   6560	  37536	   92a0	build/handheld/Handheld_F103.elf
 [
   {
     "target": "car",
@@ -12,13 +12,13 @@ handheld:   30852	    108	   6560	  37520	   9290	/workspace/scratch/dcbb58d743e
       "APP_AUTO_ARM_ON_POWERUP": 0
     },
     "source_files": 39,
-    "flash_bytes": 46312,
-    "ram_static_bytes": 5248,
-    "ram_reserved_bytes": 9860,
+    "flash_bytes": 46180,
+    "ram_static_bytes": 5288,
+    "ram_reserved_bytes": 9900,
     "ram_stack_heap_reserve_bytes": 4612,
     "flash_limit_bytes": 63488,
     "ram_limit_bytes": 20480,
-    "hex_sha256": "4fbfcb284427e43734f0f3fe31b84a214ad41769e230469b62216591df71667b",
+    "hex_sha256": "534f8bb3fec177303748e2a79e0ab9393f0bd814db7061007ee688a538a2a780",
     "elf": "build/car/DRV8701_F103.elf",
     "compiler_warning_lines": 0
   },
@@ -33,13 +33,13 @@ handheld:   30852	    108	   6560	  37520	   9290	/workspace/scratch/dcbb58d743e
       "APP_AUTO_ARM_ON_POWERUP": 0
     },
     "source_files": 34,
-    "flash_bytes": 30960,
+    "flash_bytes": 30976,
     "ram_static_bytes": 2060,
     "ram_reserved_bytes": 6668,
     "ram_stack_heap_reserve_bytes": 4608,
     "flash_limit_bytes": 63488,
     "ram_limit_bytes": 20480,
-    "hex_sha256": "1740af574def61392030a6292b8f3bf4901c697f88c95466d423d9ef999275fa",
+    "hex_sha256": "d522ad19443ba36a8265955499b0e875fa8d3365d6040bf9e79d4d3b0cd676c3",
     "elf": "build/handheld/Handheld_F103.elf",
     "compiler_warning_lines": 0
   }

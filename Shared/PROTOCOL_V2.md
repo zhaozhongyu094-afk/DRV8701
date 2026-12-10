@@ -1,6 +1,8 @@
+> 历史协议，仅供对照 1.8.x。1.9.1-dev 采用 [协议 v3](PROTOCOL_V3.md)。
+
 # 配套无线协议 v2 实现
 
-固件版本：**1.8.2-dev**。默认 `APP_SIMPLE_STARTUP=1`；协议线格式仍为 v2。配置入口为 [project_config.h](project_config.h)，日常操作见[简易启动说明](../docs/QUICK_START.md)。两端必须使用相同配置的配套固件。
+固件版本：**1.8.3-dev**。默认 `APP_SIMPLE_STARTUP=1`；协议线格式仍为 v2。配置入口为 [project_config.h](project_config.h)，日常操作见[简易启动说明](../docs/QUICK_START.md)。两端必须使用相同配置的配套固件。
 
 唯一线格式定义为 `car_protocol_v2.h/.c`。两端采用同一个 C 源文件，并通过显式小端读写编码，禁止直接发送结构体内存。单次 NRF payload 为 32 字节；v2 控制／回包地址独立于旧 4 字节协议，配置双字节硬件 CRC，没有自动兼容回退。
 
@@ -42,6 +44,8 @@
 车端每轮最多先读完三帧，再处理 HELLO、优先 STOP、普通请求，保证 ARM 边界清 FIFO 不吞掉已经排队的 STOP。STOP 先停机后确认，重复停机保持幂等；其他事务按类型／序号缓存已处理结果，重复 LIMIT_SAVE 不重复擦写。旧序号不能重新执行参数或授权动作。
 
 RF TX 使用有界非阻塞状态机。发起发送仅表示已入本机 TX 流程，实际 ACK 要等待发送完成状态；ACK 永不用于替代 RESULT。车端 `Communication_Poll()` 必须在每次前台循环服务，及时恢复 RX。手持每 25 ms 调度最新采样或事务，不追发过期轨迹；车端收到驾驶帧后交替返回关键 STATE、WHEELS、POWER。待命与设置用 POLL 轮询并定期 HELLO 探测重启。ARM 请求等待为 3 s，普通参数及 DISARM 请求约 1 s；这些应用应答期限与硬件 TX 超时分开处理。
+
+车端回包先进入待发队列，在接收处理后等待至少 2 ms 刻度，再通过前台轮询启动 PTX，给硬件 ACK 与手持接收模式恢复留出窗口。队列最多保留 10 ms；STOP 执行不等待回包，且其结果可覆盖普通遥测。SPI 发送失败后的各出口都恢复控制接收地址，手持整帧绘制也等待 PTX 完成，具体实现及测试边界见 [STATE 回包修复记录](../docs/STATE_RETURN_FIX.md)。
 
 STATE、WHEELS、POWER 的接收时间和有效性分别维护，时效分别为 250 / 350 / 1000 ms。POWER 同时携带源采样年龄；重复重发旧源样本不会延长其有效期。有效 DRIVE 超时为 500 ms，与遥测接收时效分别处理。
 

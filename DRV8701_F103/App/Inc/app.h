@@ -7,7 +7,9 @@ void App_Init(void);
 void App_Run(void);
 void App_1msTick(void);
 void App_FaultInputChanged(uint16_t gpio_pin);
-uint8_t App_GetSelectedMotor(void);
+/* Original STM32 RCC_CSR reset-cause bits, captured before clearing RMVF. */
+uint32_t App_ResetFlags(void);
+uint8_t App_WatchdogReady(void);
 typedef struct {
     uint32_t control_cycles;
     uint32_t max_control_gap_ms;

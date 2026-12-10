@@ -21,7 +21,7 @@ uint8_t HandsetParameters_Validate(const StickConfig *p)
 }
 uint8_t HandsetParameters_InputReady(const StickConfig *p)
 {
-    return HandsetParameters_Validate(p) && (!APP_REQUIRE_STICK_CALIBRATION || p->cal_valid);
+    return HandsetParameters_Validate(p);
 }
 int16_t Stick_Normalize(uint16_t raw,const StickConfig *p,uint8_t axis,int8_t sign)
 {

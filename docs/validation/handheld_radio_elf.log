@@ -1,0 +1,7 @@
+PASS handset radio ARM ELF: initial open/short MISO, repeated 250 ms retries and 3 ms settling
+PASS handset radio ARM ELF: TX_DS and repeated MAX_RT restore PRX, counters and subsequent RX/TX
+PASS handset radio ARM ELF: 5 ms TX timeout including tick wrap, no stale payload replay
+PASS handset radio ARM ELF: SPI disappearance during TX and RX, retry and clean recovery
+PASS handset radio ARM ELF: idle health probe preserves RX and detects nine configuration changes
+PASS handset radio ARM ELF: actual handset foreground resumes neutral then throttle after recovery
+6/6 handset radio groups passed. Physical RF timing remains untested.

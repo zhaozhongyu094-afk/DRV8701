@@ -9,7 +9,6 @@
 #define KEY_OVERFLOW 32U
 void Key_Init(void);
 void Key_Service1ms(void);
-void Key_SetChordAllowed(uint8_t allowed);
 uint8_t Key_GetEvents(void);
 uint8_t Key_IsHeld(void);
 #endif

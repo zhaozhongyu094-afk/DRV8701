@@ -1,0 +1,4 @@
+PASS seeded application packet faults {"down_delay": 23, "down_drop": 71, "down_duplicate": 18, "impaired_ms": 6000, "peak_drive_age_ms": 150, "phase_ms": 0, "seed": 8701, "stops": 0, "up_delay": 51, "up_drop": 44, "up_duplicate": 27}
+PASS seeded application packet faults {"down_delay": 13, "down_drop": 83, "down_duplicate": 24, "impaired_ms": 6000, "peak_drive_age_ms": 215, "phase_ms": 5, "seed": 103, "stops": 0, "up_delay": 55, "up_drop": 31, "up_duplicate": 26}
+PASS seeded application packet faults {"down_delay": 15, "down_drop": 82, "down_duplicate": 16, "impaired_ms": 6000, "peak_drive_age_ms": 119, "phase_ms": 9, "seed": 2464, "stops": 0, "up_delay": 60, "up_drop": 36, "up_duplicate": 33}
+PASS three 500 ms uplink cutoffs and fresh-center recoveries. Times and RF are simulated.

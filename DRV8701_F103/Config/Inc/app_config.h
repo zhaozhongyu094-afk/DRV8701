@@ -13,10 +13,8 @@
 #define APP_MOTOR_RAMP_STEP_PERMILLE     10U
 #define APP_MOTOR_REVERSE_DEADTIME_MS    100U
 
-/* v2 receives logical throttle/steering from the handset.
- * Saved wheel parameters take priority over these default mapping macros.
- * Quick start permits these unverified defaults; commissioning mode requires
- * the on-device guided calibration before driving. */
+/* Logical throttle and steering. Valid saved mappings override defaults.
+ * Optional wheel calibration does not gate manual PWM driving. */
 #define APP_VEHICLE_LEFT_MOTOR           0U
 #define APP_VEHICLE_RIGHT_MOTOR          1U
 #define APP_VEHICLE_LEFT_POLARITY        1

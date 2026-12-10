@@ -4,7 +4,7 @@
 #include "../../../Shared/project_config.h"
 
 /* Preset values are used only when no saved parameter record can be loaded.
- * They are usable in the simple profile, but never marked as calibrated.
+ * Usable immediately, they are never marked as user calibrated.
  * ADC axis 0/1 refer to the two entries in the existing DMA scan order.
  */
 #ifndef HANDSET_AXIS0_MIN_ADC

@@ -31,7 +31,6 @@ static void Result(ControlResult_t result)
     PanelNotice_t n = PANEL_NOTICE_DENIED;
     switch (result) {
     case CONTROL_OK: n = PANEL_NOTICE_APPLIED; break;
-    case CONTROL_PENDING: n = PANEL_NOTICE_ARM_WAIT; break;
     case CONTROL_RANGE: n = PANEL_NOTICE_RANGE; break;
     case CONTROL_REV_CONFLICT: n = PANEL_NOTICE_CHANGED; break;
     case CONTROL_SAVE_ERROR: n = PANEL_NOTICE_SAVE_ERROR; break;
@@ -138,7 +137,6 @@ static void CalEvent(const InputEvent_t *e)
     }
     if (e->key == BSP_INPUT_EC_KEY) {
         if (c.state == CAL_DONE || c.state == CAL_ABORT) {
-            WheelCalibration_Close();
             Back();
         } else {
             ControlResult_t r = WheelCalibration_Confirm(s_panel.choice);
@@ -150,17 +148,8 @@ static void CalEvent(const InputEvent_t *e)
 #endif
 static void ConfirmMain(void)
 {
-    VehicleStatus_t v;
-    VehicleControl_GetStatus(&v);
     if (s_panel.page == PANEL_CAR) {
         if (s_panel.focus == 1U) BeginLimit();
-        else if (s_panel.focus == 2U) {
-            if (v.mode == VEHICLE_MODE_REMOTE || v.mode == VEHICLE_MODE_ARM_WAIT) {
-                VehicleControl_RequestDisarm();
-                Notice(PANEL_NOTICE_DISARMED);
-            } else Result(VehicleControl_RequestArm());
-            Context();
-        }
     } else if (s_panel.page == PANEL_MOTOR) {
 #if APP_ENABLE_CALIBRATION_WIZARD
         Open(s_panel.focus == 0U ? PANEL_CAL_CONFIRM : PANEL_ENCODERS);
@@ -178,9 +167,7 @@ static void ConfirmMain(void)
 }
 static void ConfirmView(void)
 {
-    VehicleStatus_t v;
     ControlResult_t r;
-    VehicleControl_GetStatus(&v);
     switch (s_panel.view) {
     case PANEL_EDIT_LIMIT:
         r = VehicleControl_RequestLimit(s_panel.draft_limit, s_panel.draft_revision, 0U);
@@ -192,48 +179,27 @@ static void ConfirmView(void)
         Open(PANEL_BROWSE);
         break;
     case PANEL_SETTINGS_CONFIRM:
+        r = VehicleControl_BeginMaintenance();
+        if (r == CONTROL_OK) { s_from_settings = 1U; Open(PANEL_SETTINGS); }
+        else Result(r);
+        break;
 #if APP_ENABLE_CALIBRATION_WIZARD
     case PANEL_CAL_CONFIRM:
-#endif
-        if ((v.mode == VEHICLE_MODE_REMOTE || v.mode == VEHICLE_MODE_ARM_WAIT) &&
-            !VehicleControl_IsCentered()) { Notice(PANEL_NOTICE_CENTER); break; }
-        VehicleControl_RequestDisarm();
-#if APP_ENABLE_CALIBRATION_WIZARD
-        if (s_panel.view == PANEL_CAL_CONFIRM) {
-            r = WheelCalibration_Begin();
-            if (r == CONTROL_OK) { s_from_settings = 0U; Open(PANEL_CALIBRATION); }
-            else Result(r);
-        } else
-#endif
-        {
-#if !APP_ENABLE_CALIBRATION_WIZARD
-            /* Locked settings expose the explicit UNLOCK action without
-             * relaxing any service-side output, edit or save checks. */
-            VehicleControl_GetStatus(&v);
-            if (v.mode == VEHICLE_MODE_LOCKED && v.output_zero) {
-                s_from_settings = 1U;
-                Open(PANEL_SETTINGS);
-                break;
-            }
-#endif
-            r = VehicleControl_BeginMaintenance();
-            if (r == CONTROL_OK) { s_from_settings = 1U; Open(PANEL_SETTINGS); }
-            else Result(r);
-        }
+        r = WheelCalibration_Begin();
+        if (r == CONTROL_OK) { s_from_settings = 0U; Open(PANEL_CALIBRATION); }
+        else Result(r);
         break;
+#endif
     case PANEL_SETTINGS:
         switch (s_panel.menu) {
-        case 0U: BeginLimit(); break;
+        case PANEL_SETTING_LIMIT: BeginLimit(); break;
 #if APP_ENABLE_CALIBRATION_WIZARD
-        case 1U: Open(PANEL_CAL_CONFIRM); break;
-        case 2U: Open(PANEL_ENCODERS); break;
-        case 3U: s_panel.draft_revision = Parameters_Revision(); Open(PANEL_SAVE_CONFIRM); break;
-#else
-        case 1U: Open(PANEL_ENCODERS); break;
-        case 2U: s_panel.draft_revision = Parameters_Revision(); Open(PANEL_SAVE_CONFIRM); break;
-        case 3U: Open(PANEL_UNLOCK_CONFIRM); break;
+        case PANEL_SETTING_WHEEL_CAL: Open(PANEL_CAL_CONFIRM); break;
 #endif
-        default: Open(PANEL_SYSTEM); break;
+        case PANEL_SETTING_ENCODERS: Open(PANEL_ENCODERS); break;
+        case PANEL_SETTING_SAVE: s_panel.draft_revision = Parameters_Revision(); Open(PANEL_SAVE_CONFIRM); break;
+        case PANEL_SETTING_SYSTEM: Open(PANEL_SYSTEM); break;
+        default: break;
         }
         break;
     case PANEL_SAVE_CONFIRM:
@@ -254,10 +220,12 @@ static void Handle(const InputEvent_t *e)
 {
     if (e->key == BSP_INPUT_KEY4 && e->type == INPUT_DOWN) { Stop(); return; }
     if (e->type == INPUT_RESYNC) {
-        VehicleControl_RequestStop(VEHICLE_STOP_INPUT);
-        if (WheelCalibration_Active()) WheelCalibration_Cancel();
+        /* Drop stale edits when panel events were lost. K4 and driver faults
+         * are handled independently and keep their own stop reasons. */
+        s_from_settings = 0U;
         Back();
-        Notice(PANEL_NOTICE_STOP);
+        VehicleControl_WaitForCenter();
+        Notice(PANEL_NOTICE_RESYNC);
         return;
     }
     if (e->type == INPUT_DOWN) {
@@ -278,7 +246,8 @@ static void Handle(const InputEvent_t *e)
         return;
     }
     if (e->type == INPUT_HOLD) {
-        if (e->key == BSP_INPUT_KEY3 && s_panel.view == PANEL_BROWSE) Open(PANEL_SETTINGS_CONFIRM);
+        if (e->key == BSP_INPUT_KEY3 && s_panel.view == PANEL_BROWSE)
+            Open(s_last_locks ? PANEL_UNLOCK_CONFIRM : PANEL_SETTINGS_CONFIRM);
         else if (e->key == BSP_INPUT_EC_KEY) {
             if (s_panel.view == PANEL_UNLOCK_CONFIRM) {
                 ControlResult_t r = VehicleControl_RequestUnlock();
@@ -313,7 +282,7 @@ static void Handle(const InputEvent_t *e)
     if (e->key == BSP_INPUT_KEY1 || e->key == BSP_INPUT_KEY2) {
         int step = e->key == BSP_INPUT_KEY1 ? -1 : 1;
         if (s_panel.view == PANEL_SETTINGS) {
-            s_panel.menu = (uint8_t)(((int)s_panel.menu + 5 + step) % 5);
+            s_panel.menu = (uint8_t)(((int)s_panel.menu + PANEL_SETTING_COUNT + step) % PANEL_SETTING_COUNT);
             Context();
         } else if (s_panel.view == PANEL_BROWSE || s_panel.view == PANEL_EDIT_LIMIT || s_panel.view == PANEL_EDIT_WINDOW) {
             if (s_from_settings) Back(); else Browse(step);
@@ -321,8 +290,8 @@ static void Handle(const InputEvent_t *e)
     } else if (e->key == BSP_INPUT_KEY3) {
         if (s_panel.view == PANEL_EDIT_LIMIT || s_panel.view == PANEL_EDIT_WINDOW) Back();
         if (s_panel.view == PANEL_BROWSE) {
-            unsigned count = s_panel.page == PANEL_CAR || s_panel.page == PANEL_LINK ? 3U :
-                             s_panel.page == PANEL_PWM ? 2U : 1U;
+            unsigned count = s_panel.page == PANEL_LINK ? 3U :
+                             (s_panel.page == PANEL_CAR || s_panel.page == PANEL_PWM) ? 2U : 1U;
 #if APP_ENABLE_CALIBRATION_WIZARD
             if (s_panel.page == PANEL_MOTOR) count = 2U;
 #endif
@@ -343,9 +312,7 @@ void Panel_Task(void)
     if (v.lock_mask != s_last_locks) {
         s_last_locks = v.lock_mask;
         if (v.lock_mask) {
-            if (WheelCalibration_Active() &&
-                !(c.state == CAL_SAVE && c.applied && v.lock_mask == VEHICLE_STOP_CAL_EXIT))
-                WheelCalibration_Cancel();
+            if (WheelCalibration_Active()) WheelCalibration_Cancel();
             s_from_settings = 0U;
             if (s_panel.view != PANEL_CALIBRATION) s_panel.view = PANEL_BROWSE;
             s_panel.focus = 0U;

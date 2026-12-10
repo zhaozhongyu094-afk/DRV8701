@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "app.h"
 #include "parameters.h"
 #include "panel.h"
 #include "app_config.h"
@@ -26,8 +27,8 @@ typedef struct {
     WheelCalibrationStatus_t calibration;
 #endif
     PanelState_t panel;
-    uint32_t tick, radio_age;
-    uint8_t faults, radio_seen, radio_ready;
+    uint32_t tick, radio_age, control_age;
+    uint8_t faults, radio_seen, radio_ready, control_seen;
 } UiSnapshot;
 static WheelSample s_history[HISTORY_POINTS];
 static unsigned s_next, s_count;
@@ -53,12 +54,12 @@ static const char *Mode(const VehicleStatus_t *v)
 {
     if (v->lock_mask & VEHICLE_STOP_FAULT) return "FAULT";
     if (v->lock_mask & VEHICLE_STOP_OVERRUN) return "OVERRUN";
-    if (v->lock_mask & VEHICLE_STOP_LINK) return "RC LOST";
     if (v->lock_mask & (VEHICLE_STOP_KEY|VEHICLE_STOP_REMOTE)) return "STOP LOCK";
     if (v->lock_mask) return "LOCKED";
     switch (v->mode) {
-    case VEHICLE_MODE_STANDBY: return "STANDBY";
-    case VEHICLE_MODE_ARM_WAIT: return "CENTER";
+    case VEHICLE_MODE_STANDBY:
+        if (!v->speed_limit) return "LIMIT 0";
+        return v->link_lost ? "RC LOST" : "CENTER";
     case VEHICLE_MODE_REMOTE: return "REMOTE";
     case VEHICLE_MODE_MAINT: return "SETUP";
     case VEHICLE_MODE_CAL: return "CAL";
@@ -75,13 +76,8 @@ static const char *NoticeText(PanelNotice_t notice)
     static const char *const text[] = {
         "", "APPLIED / UNSAVED", "SAVED", "DENIED / STOP FIRST", "OUT OF RANGE",
         "CHANGED / RELOAD", "SAVE ERROR / DIRTY", "CENTER STICKS", "CLEAR FAULT FIRST",
-#if APP_ENABLE_CALIBRATION_WIZARD
-        "CALIBRATE WHEELS",
-#else
-        "CHECK CONFIG",
-#endif
-        "ARM WAIT / CENTER", "DISARMED", "STOP LOCKED",
-        "UNLOCKED / STANDBY", "CLEARED / UNLOCK"
+        "CHECK CONFIG", "INPUT RESET", "STOP LOCKED",
+        "UNLOCKED / CENTER", "CLEARED / UNLOCK"
     };
     return (unsigned)notice < sizeof(text)/sizeof(text[0]) ? text[notice] : "ERROR";
 }
@@ -145,11 +141,7 @@ static void PowerFooter(const PowerStatus_t *p)
 static void Car(const UiSnapshot *s)
 {
     char text[24], percent[12];
-#if APP_SIMPLE_STARTUP
-    Header("QUICK 1/5",Mode(&s->vehicle));
-#else
     Header("CAR 1/5",Mode(&s->vehicle));
-#endif
     snprintf(text,sizeof(text),"L:M%u",(unsigned)s->parameters.wheel[0].motor_id+1U); Text(16,11,text);
     snprintf(text,sizeof(text),"R:M%u",(unsigned)s->parameters.wheel[1].motor_id+1U); Text(82,11,text);
     PwmText(text,s->vehicle.left_output); Oled_DrawLarge(4,20,text);
@@ -158,10 +150,7 @@ static void Car(const UiSnapshot *s)
     Bar(3,36,s->vehicle.left_output); Bar(68,36,s->vehicle.right_output);
     Oled_Line(0,44,127,44);
     if (NoticeActive(s)) Text(0,47,NoticeText(s->panel.notice));
-    else if(s->panel.focus==2U) {
-        Text(0,47,(s->vehicle.mode==VEHICLE_MODE_REMOTE || s->vehicle.mode==VEHICLE_MODE_ARM_WAIT)?"> RC OFF":"> RC ARM");
-        Right(128,47,"EC:OK");
-    } else {
+    else {
         Text(0,47,Fault(s->faults));
         Percent(percent,s->vehicle.speed_limit);
         snprintf(text,sizeof(text),"%sLIM %s",s->panel.focus==1U?">":"",percent); Right(128,47,text);
@@ -177,11 +166,7 @@ static void RpmText(char *out, const MotorStatus_t *m)
 static const char *EncoderState(const UiSnapshot *s, unsigned wheel)
 {
     if (!s->parameters.wheel[wheel].cpr || !s->parameters.wheel[wheel].encoder_verified) {
-#if APP_ENABLE_CALIBRATION_WIZARD
-        return "ENC CAL";
-#else
         return "ENC N/A";
-#endif
     }
     if (s->wheel[wheel].speed_valid) return "ENC OK";
     return s->wheel[wheel].speed_age_ms > 250U ? "ENC STALE" : "ENC WAIT";
@@ -262,17 +247,20 @@ static void Power(const UiSnapshot *s)
     }
     Oled_Line(0,53,127,53);Text(0,56,s->power.sample_valid?"* CURRENT UNVERIFIED":"NO VALID SAMPLE");
 }
-static void Link(const UiSnapshot *s)
+static void ShowAge(int y, uint8_t seen, uint32_t age)
 {
     char text[24];
+    if(!seen) strcpy(text,"--");
+    else if(age>=10000U) strcpy(text,"10S+");
+    else snprintf(text,sizeof(text),"%luMS",(unsigned long)age);
+    Right(128,y,text);
+}
+static void Link(const UiSnapshot *s)
+{
     Header("LINK 5/5",s->vehicle.lock_mask?Mode(&s->vehicle):s->radio_ready?"RF READY":"RF OFF");
-    Text(0,12,"RF AGE");
-    if(!s->radio_seen) strcpy(text,"--");
-    else if(s->radio_age>=10000U) strcpy(text,"10S+");
-    else snprintf(text,sizeof(text),"%luMS",(unsigned long)s->radio_age);
-    Right(128,12,text);
-    Text(0,22,"CTRL");Right(128,22,Mode(&s->vehicle));
-    Text(0,32,"TIMEOUT");snprintf(text,sizeof(text),"%uMS",(unsigned)APP_VEHICLE_REMOTE_TIMEOUT_MS);Right(128,32,text);
+    Text(0,12,"RF AGE"); ShowAge(12,s->radio_seen,s->radio_age);
+    Text(0,22,"CTRL AGE"); ShowAge(22,s->control_seen,s->control_age);
+    Text(0,32,"CTRL");Right(128,32,Mode(&s->vehicle));
     Text(0,42,"FAULT");Right(128,42,Fault(s->faults));
     Oled_Line(0,53,127,53);
     Text(0,56,s->panel.focus==0U?"> SYSTEM":s->panel.focus==1U?"> FLT CLEAR":"> UNLOCK");Right(128,56,"EC:OK");
@@ -316,7 +304,8 @@ static void Calibration(const UiSnapshot *s)
     uint8_t right=(c->state>=CAL_R_READY && c->state<=CAL_R_DIR) ||
                   (c->state>=CAL_ENC_R_READY && c->state<=CAL_ENC_R_RESULT);
     const char *title=right?"CAL R 2/2":"CAL L 1/2";
-    const char *status=(c->state==CAL_L_PULSE||c->state==CAL_R_PULSE)?"TEST":s->vehicle.lock_mask?Mode(&s->vehicle):"STOP";
+    const char *status=s->vehicle.mode!=VEHICLE_MODE_CAL ? Mode(&s->vehicle) :
+        (c->state==CAL_L_PULSE||c->state==CAL_R_PULSE)?"TEST":"STOP";
     switch(c->state) {
     case CAL_SAFE: title="WHEEL CAL";break;
     case CAL_REVIEW_MAP:title="WHEEL MAP";break;
@@ -378,27 +367,38 @@ static void Calibration(const UiSnapshot *s)
         Text(0,12,"RAM APPLIED");Text(0,23,c->save_error?"SAVE ERROR / RETRY":"FLASH NOT SAVED");
         Selected(36,"SAVE TO FLASH",s->panel.choice==0U);Selected(46,"LATER",s->panel.choice==1U);Text(0,56,"EC:OK  K4:STOP");break;
     case CAL_DONE:
-        Text(0,12,"CALIBRATION COMPLETE");Text(0,25,Parameters_Dirty()?"RAM ONLY / UNSAVED":"SAVED");Text(0,38,"OUTPUT LOCKED");Text(0,56,"EC:EXIT THEN UNLOCK");break;
+        Text(0,12,"CALIBRATION COMPLETE");Text(0,25,Parameters_Dirty()?"RAM ONLY / UNSAVED":"SAVED");CalMap(c,38);Text(0,56,"EC:EXIT K4:STOP");break;
     case CAL_CHECK:
         Text(0,12,"CHECK POWER / WIRING");snprintf(text,sizeof(text),"REASON %u",(unsigned)c->error);Text(0,24,text);
         Selected(36,"RETRY FROM LEFT",s->panel.choice==0U);Selected(46,"EXIT",s->panel.choice==1U);Text(0,56,"EC:OK  K4:STOP");break;
     case CAL_ABORT:
-        Text(0,12,"CALIBRATION ABORTED");Text(0,25,c->applied?"RAM MAP RETAINED":"OLD MAP RETAINED");Text(0,38,"OUTPUT LOCKED");Text(0,56,"EC:EXIT K4:STOP");break;
+        Text(0,12,"CALIBRATION ABORTED");Text(0,25,c->applied?"RAM MAP RETAINED":"OLD MAP RETAINED");Text(0,38,s->vehicle.lock_mask?"CHECK STOP CAUSE":"EC TO RETURN");Text(0,56,"EC:EXIT K4:STOP");break;
     default:Text(0,20,"CALIBRATION IDLE");Text(0,56,"LONG EC:BACK");break;
     }
 }
 #endif
 static void Settings(const UiSnapshot *s)
 {
+    static const char *const labels[PANEL_SETTING_COUNT]={"CONTROL LIMIT",
 #if APP_ENABLE_CALIBRATION_WIZARD
-    static const char *const labels[]={"CONTROL LIMIT","WHEEL CAL","ENC INFO","SAVE","SYSTEM"};
-#else
-    static const char *const labels[]={"CONTROL LIMIT","ENC INFO","SAVE","UNLOCK","SYSTEM"};
+        "WHEEL CAL",
 #endif
+        "ENC INFO","SAVE","SYSTEM"};
     unsigned i,start=s->panel.menu>3U?1U:0U;
     Header("SETTINGS",s->vehicle.lock_mask?Mode(&s->vehicle):"STOPPED");
     for(i=0;i<4U;++i) Selected(12+(int)i*10,labels[start+i],s->panel.menu==start+i);
     Oled_Line(0,53,127,53);Text(0,56,NoticeActive(s)?NoticeText(s->panel.notice):"K1/K2:SEL EC:ENTER");
+}
+static const char *ResetCause(void)
+{
+    uint32_t flags=App_ResetFlags();
+    if (flags & RCC_CSR_IWDGRSTF) return "IWDG";
+    if (flags & RCC_CSR_WWDGRSTF) return "WWDG";
+    if (flags & RCC_CSR_SFTRSTF) return "SW";
+    if (flags & RCC_CSR_LPWRRSTF) return "LPWR";
+    if (flags & RCC_CSR_PORRSTF) return "POWER";
+    if (flags & RCC_CSR_PINRSTF) return "PIN";
+    return "--";
 }
 static void Dialog(const UiSnapshot *s)
 {
@@ -420,16 +420,29 @@ static void Dialog(const UiSnapshot *s)
 #else
         Header("SETTINGS",Mode(&s->vehicle));
 #endif
-        Text(0,12,"CENTER STICKS FIRST");Text(0,25,"STOP AND REVOKE RC?");Text(0,38,NoticeActive(s)?NoticeText(s->panel.notice):"OUTPUT MUST BE ZERO");Text(0,56,"EC:CONFIRM LONG:BACK");break;
+        Text(0,12,"CENTER / RC OFFLINE");Text(0,25,"PAUSE RC FOR SETUP?");Text(0,38,NoticeActive(s)?NoticeText(s->panel.notice):"OUTPUT MUST BE ZERO");Text(0,56,"EC:CONFIRM LONG:BACK");break;
     case PANEL_UNLOCK_CONFIRM:
-        Header("UNLOCK?",Mode(&s->vehicle));Text(0,12,"CLEAR CAUSE FIRST");Text(0,25,"CENTER / RC OFFLINE");Text(0,38,"NO AUTOMATIC DRIVE");Text(0,56,"HOLD EC:OK K1:BACK");break;
+        Header("UNLOCK?",Mode(&s->vehicle));Text(0,12,"CLEAR CAUSE FIRST");Text(0,25,"CENTER / RC OFFLINE");Text(0,38,"RECENTER TO DRIVE");Text(0,56,"HOLD EC:OK K1:BACK");break;
     case PANEL_FAULT_CONFIRM:
         Header("CLEAR FAULT?",Mode(&s->vehicle));Text(0,12,"REMOVE FAULT CAUSE");Text(0,25,Fault(s->faults));Text(0,38,"UNLOCK IS SEPARATE");Text(0,56,"EC:CLEAR LONG:BACK");break;
     case PANEL_SAVE_CONFIRM:
-        Header("SAVE FLASH?",Mode(&s->vehicle));Text(0,12,Parameters_Dirty()?"RAM UNSAVED":"NO CHANGES");Text(0,25,"WHEELS MUST STOP");Text(0,38,"NO AUTO ARM");Text(0,56,"EC:SAVE LONG:BACK");break;
+        Header("SAVE FLASH?",Mode(&s->vehicle));Text(0,12,Parameters_Dirty()?"RAM UNSAVED":"NO CHANGES");Text(0,25,"WHEELS MUST STOP");Text(0,38,"SAVE CAR SETTINGS");Text(0,56,"EC:SAVE LONG:BACK");break;
     default:
-        Header("SYSTEM",Mode(&s->vehicle));Text(0,12,"FW " FW_VERSION_STRING);
-        snprintf(text,sizeof(text),"UP %luS",(unsigned long)(s->tick/1000U));Text(0,22,text);
+        Header("SYSTEM",Mode(&s->vehicle));
+        {
+            char version[]="FW " FW_VERSION_STRING;
+            unsigned i;
+            /* The 5x7 ROM font has uppercase glyphs only. */
+            for(i=0;version[i];++i)
+                if(version[i]>='a' && version[i]<='z') version[i]=(char)(version[i]-'a'+'A');
+            Text(0,12,version);
+        }
+        snprintf(text,sizeof(text),"RST %s",ResetCause());Text(0,22,text);
+#if APP_FEATURE_WATCHDOG
+        Right(128,22,App_WatchdogReady()?"WD READY":"WD FAIL");
+#else
+        Right(128,22,"WD OFF");
+#endif
         snprintf(text,sizeof(text),"CFG %lu %s",(unsigned long)s->vehicle.config_revision,Parameters_Dirty()?"DIRTY":"SAVED");Text(0,32,text);
         snprintf(text,sizeof(text),"LOCK %04X",(unsigned)s->vehicle.lock_mask);Text(0,42,text);Text(0,56,"LONG EC:BACK K4:STOP");break;
     }
@@ -445,6 +458,7 @@ static void Capture(UiSnapshot *s)
 #endif
     s->faults=FaultManager_GetActive()|FaultManager_GetLatched();
     s->radio_seen=Communication_GetRadioAge(&s->radio_age);
+    s->control_seen=Communication_GetControlAge(&s->control_age);
     s->radio_ready=Communication_IsRadioReady();
 }
 void Ui_Init(void)
@@ -469,7 +483,7 @@ void Ui_Task100ms(void)
 #if APP_FEATURE_OLED
     if(!Oled_IsReady()) {
         /* Reinitialisation is a maintenance operation, never a driving stall. */
-        if(s.vehicle.output_zero && s.vehicle.mode!=VEHICLE_MODE_REMOTE && s.vehicle.mode!=VEHICLE_MODE_ARM_WAIT && s.vehicle.mode!=VEHICLE_MODE_CAL &&
+        if(s.vehicle.output_zero && s.vehicle.mode!=VEHICLE_MODE_REMOTE && s.vehicle.mode!=VEHICLE_MODE_CAL &&
            s.tick-s_last_retry>=UI_RETRY_MS) {s_last_retry=s.tick;(void)Oled_Init(&hi2c1);}
         return;
     }

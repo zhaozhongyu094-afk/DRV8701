@@ -6,11 +6,11 @@
 static void protocol(void)
 {
     CpFrame f,g;uint8_t w[32],i;
-    Cp_Init(&f,CP_DRIVE,0x12345678UL,0x9ABCDEF0UL,0xFFFFFFFFUL,0x10203040UL);
+    Cp_Init(&f,CP_DRIVE,0x12345678UL,0,0xFFFFFFFFUL,0);
     f.flags=1;Cp_Put16(f.payload,(uint16_t)-1000);Cp_Put16(f.payload+2,1000);Cp_Put16(f.payload+4,75);
     Cp_Encode(w,&f);
-    assert(w[0]==0xD7 && w[1]==2 && w[4]==0x78 && w[7]==0x12 && w[20]==0x18 && w[21]==0xFC);
-    assert(Cp_Decode(&g,w,32));assert(g.sender_boot==f.sender_boot && g.session==f.session);
+    assert(w[0]==0xD7 && w[1]==3 && w[4]==0x78 && w[7]==0x12 && w[20]==0x18 && w[21]==0xFC);
+    assert(Cp_Decode(&g,w,32));assert(g.sender_boot==f.sender_boot && !g.aux && !g.receiver_boot);
     assert((int16_t)Cp_Get16(g.payload)==-1000 && Cp_Get16(g.payload+2)==1000);
     for(i=0;i<32;i++) {uint8_t old=w[i];
         if(i==0 || i==1 || i==2 || i==3 || i>=26) {w[i]=0xFF;assert(!Cp_Decode(&g,w,32));w[i]=old;}
@@ -18,11 +18,16 @@ static void protocol(void)
     for(i=0;i<32;i++) assert(!Cp_Decode(&g,w,i));
     Cp_Put16(w+20,1001);assert(!Cp_Decode(&g,w,32));Cp_Put16(w+20,(uint16_t)-1001);assert(!Cp_Decode(&g,w,32));
     Cp_Put16(w+20,0);Cp_Put16(w+24,76);assert(!Cp_Decode(&g,w,32));
-    Cp_Put16(w+24,0);Cp_Put32(w+16,0);assert(!Cp_Decode(&g,w,32));
-    Cp_Init(&f,CP_STOP,1,2,1,0);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));
+    Cp_Put16(w+24,0);Cp_Put32(w+16,1);assert(!Cp_Decode(&g,w,32));
+    Cp_Put32(w+16,0);Cp_Put32(w+8,3);assert(!Cp_Decode(&g,w,32));
+    Cp_Put32(w+8,0);Cp_Put32(w+4,0);assert(!Cp_Decode(&g,w,32));
+    Cp_Init(&f,CP_PAUSE,1,0,1,0);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));w[25]=1;assert(!Cp_Decode(&g,w,32));
+    Cp_Init(&f,CP_STOP,1,0,1,0);f.payload[0]=1;Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));w[20]=0;assert(!Cp_Decode(&g,w,32));
     Cp_Init(&f,CP_LIMIT_SET,1,2,1,0);Cp_Put16(f.payload,500);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));Cp_Put16(w+20,501);assert(!Cp_Decode(&g,w,32));
-    Cp_Init(&f,CP_HELLO,1,0,1,0);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));
-    Cp_Init(&f,CP_STATE,2,1,9,0);f.payload[0]=CP_STANDBY;Cp_Put16(f.payload+4,300);Cp_Put16(f.payload+10,3);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));w[31]=1;assert(!Cp_Decode(&g,w,32));
+    Cp_Put16(w+20,500);Cp_Put32(w+8,0);assert(!Cp_Decode(&g,w,32));
+    Cp_Init(&f,CP_POWER,2,1,1,0);f.payload[10]=2;Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));
+    w[30]=3;assert(!Cp_Decode(&g,w,32));w[30]=0;w[31]=1;assert(!Cp_Decode(&g,w,32));
+    Cp_Init(&f,CP_STATE,2,1,9,UINT32_MAX);f.payload[0]=CP_STANDBY;Cp_Put16(f.payload+4,300);Cp_Put16(f.payload+10,3);Cp_Encode(w,&f);assert(Cp_Decode(&g,w,32));w[31]=1;assert(!Cp_Decode(&g,w,32));
     assert(Cp_SeqNewer(0,0xFFFFFFFFUL));assert(!Cp_SeqNewer(1,1));assert(!Cp_SeqNewer(0xFFFFFFFFUL,0));assert(!Cp_SeqNewer(0x80000000UL,0));
     assert(Cp_Crc32("123456789",9)==0xCBF43926UL);
 }
@@ -30,8 +35,8 @@ static void stick(void)
 {
     StickConfig p;int32_t raw,last=-1001,v;HandsetParameters_Defaults(&p);
     assert(HandsetParameters_Validate(&p));assert(!p.cal_valid);
-    assert(HandsetParameters_InputReady(&p)==!APP_REQUIRE_STICK_CALIBRATION);
-    assert(Stick_Normalize(4095,&p,0,1)==(APP_REQUIRE_STICK_CALIBRATION?0:1000));
+    assert(HandsetParameters_InputReady(&p));
+    assert(Stick_Normalize(4095,&p,0,1)==1000);
     p.cal_valid=1;assert(Stick_Normalize(0,&p,0,1)==-1000);assert(Stick_Normalize(4095,&p,0,1)==1000);assert(!Stick_Normalize(2048,&p,0,1));
     for(raw=0;raw<=4095;raw++) {v=Stick_Normalize((uint16_t)raw,&p,0,1);assert(v>=-1000 && v<=1000 && v>=last);last=v;assert(v==-Stick_Normalize((uint16_t)raw,&p,0,-1));}
     p.response=1;last=-1001;

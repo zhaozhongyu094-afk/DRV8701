@@ -90,11 +90,8 @@ void WheelCalibration_Task10ms(void)
     unsigned i;
     if(!WheelCalibration_Active()) return;
     VehicleControl_GetStatus(&state);
-    /* SAVE follows a completed atomic apply and its intentional CAL_EXIT lock. */
-    if(s_cal.state==CAL_SAVE && s_cal.applied) {
-        if(state.lock_mask & ~VEHICLE_STOP_CAL_EXIT) Abort(CAL_ERROR_SAFETY);
-        return;
-    }
+    /* Retain local control until Save or Later. Periodic stick samples must
+     * not resume driving while the operator is still deciding. */
     if(state.mode!=VEHICLE_MODE_CAL || state.lock_mask || FaultManager_InhibitMask()) {
         Abort(CAL_ERROR_SAFETY); return;
     }
@@ -238,7 +235,6 @@ ControlResult_t WheelCalibration_Confirm(uint8_t choice)
         if(!Parameters_Validate(&s_cal.candidate) || Parameters_Set(&s_cal.candidate)!=HAL_OK)
             return CONTROL_DENIED_CONFIG;
         s_cal.applied=1; s_cal.state=CAL_SAVE;
-        VehicleControl_EndCalibration(0);
         break;
     case CAL_SAVE:
         if(choice==0) {
@@ -247,6 +243,7 @@ ControlResult_t WheelCalibration_Confirm(uint8_t choice)
             if(result==CONTROL_OK) s_cal.state=CAL_DONE;
         } else if(choice==1) s_cal.state=CAL_DONE;
         else result=CONTROL_RANGE;
+        if(s_cal.state==CAL_DONE) VehicleControl_EndCalibration(0);
         break;
     case CAL_CHECK:
         if(choice==0) { s_cal.error=0; RestartWheels(); }
@@ -268,8 +265,8 @@ void WheelCalibration_AdjustTurns(int8_t delta)
 }
 void WheelCalibration_Cancel(void)
 {
-    if(s_cal.state==CAL_IDLE) return;
-    VehicleControl_EndCalibration(0);
+    if(!WheelCalibration_Active()) return;
+    VehicleControl_EndCalibration(1);
     /* An already applied whole RAM config remains active and explicitly dirty. */
     s_cal.state=CAL_ABORT;
 }

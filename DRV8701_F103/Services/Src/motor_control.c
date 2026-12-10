@@ -27,6 +27,13 @@ static void RecordStop(MotorRuntime_t *m,uint32_t now)
     }
     m->status.output_permille=0;
 }
+static void WriteOutput(MotorId_t id,int16_t value)
+{
+    /* SetOutput(0) would raise DIR before clearing a negative PWM compare.
+     * Keep the last pin direction until a nonzero command clears deadtime. */
+    if(value) BspMotor_SetOutput(id,value);
+    else BspMotor_Stop(id);
+}
 void MotorControl_ResetSpeedWindow(void)
 {
     unsigned i;
@@ -117,7 +124,7 @@ void MotorControl_Task10ms(void)
         } else {
             if(output) { m->stopped_direction=0; m->status.output_permille=output; }
             else RecordStop(m,now);
-            BspMotor_SetOutput((MotorId_t)i,output);
+            WriteOutput((MotorId_t)i,output);
             m->status.state=reversing?MOTOR_STATE_REVERSING:(output?MOTOR_STATE_RUNNING:MOTOR_STATE_STOPPED);
         }
         __set_PRIMASK(irq);
@@ -159,7 +166,7 @@ void MotorControl_ClampImmediate(uint16_t cap)
         if(value<-(int16_t)cap) value=-(int16_t)cap;
         if(!Allowed(i)) value=0;
         if(value==0) RecordStop(m,HAL_GetTick()); else m->status.output_permille=value;
-        BspMotor_SetOutput((MotorId_t)i,value);
+        WriteOutput((MotorId_t)i,value);
     }
     __set_PRIMASK(irq);
 }

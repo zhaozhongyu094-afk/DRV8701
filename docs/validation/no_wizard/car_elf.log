@@ -1,0 +1,13 @@
+PASS IWDG write order, feeds and reset flags; held K4, explicit unlock and CLI boundaries
+PASS startup filter and later nFAULT lock
+PASS page navigation and K4 chord without foreground
+PASS stalled foreground stops on independent 1ms deadline
+PASS explicit STOP wins every FIFO position and survives subsequent DRIVE
+PASS two initial radio failures and later failed configuration check recover without reboot
+PASS stream: non-neutral startup, invalid ADC/range/peer/version, duplicate expiry, PAUSE ordering, sender restart and recovery
+PASS sequence wrap and queued center + nonzero after outage cannot restart from backlog
+PASS same-FIFO PAUSE before throttle is honored, old PAUSE cannot stop a newer stream
+PASS repeated cold boot tag: reject lone replay and deflection; recover low counter on consecutive center samples
+PASS mixed-boot FIFO: current PAUSE, latest DRIVE, reboot, STOP priority
+PASS addressed configuration, retries, stale revision conflict, flash persistence and honest defaults
+All linked car checks passed (simulated peripherals).

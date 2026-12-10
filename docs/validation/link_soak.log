@@ -1,0 +1,8 @@
+PASS 60 s virtual control and telemetry
+PASS 120 s virtual control and telemetry
+PASS 180 s virtual control and telemetry
+PASS 240 s virtual control and telemetry
+PASS 300 s virtual control and telemetry
+{"simulated_ms": 300000, "drive": 15000, "replies": 15000, "state": 7500, "stops": 0, "hex_sha256": {"car": "4946c15f5ab1ed572e0d0366450999f0112e7094c9ce88afe1ad96726ab988b4", "handheld": "ec451a374994e55023a926af6438b03eabf24454de33c0653a7759fef0fcf50d"}}
+PASS 5 virtual trials each: car first, handset first, car reboot, handset reboot
+Radio transport, elapsed milliseconds, ADC and GPIO are simulated. No hardware timings measured.

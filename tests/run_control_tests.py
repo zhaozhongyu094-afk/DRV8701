@@ -6,8 +6,8 @@ import tempfile
 root=Path(__file__).resolve().parents[1]
 base=root/'DRV8701_F103'
 with tempfile.TemporaryDirectory(prefix='drv-control-') as d:
-    for source,profile in (('test_control', ['-DAPP_SIMPLE_STARTUP=0']),
-                           ('test_quick_control', ['-DAPP_SIMPLE_STARTUP=1'])):
+    for source,profile in (('test_control', ['-DAPP_ENABLE_CALIBRATION_WIZARD=1']),
+                           ('test_quick_control', ['-DAPP_ENABLE_CALIBRATION_WIZARD=0'])):
         binary=Path(d)/source
         command=['gcc','-std=c99','-Wall','-Wextra','-Werror','-Wno-int-to-pointer-cast','-O1','-g','-fsanitize=undefined','-fno-sanitize-recover=all']
         command += profile

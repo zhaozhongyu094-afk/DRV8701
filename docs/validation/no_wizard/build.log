@@ -1,0 +1,38 @@
+car:   41928	    132	   9600	  51660	   c9cc	build/car/DRV8701_F103.elf
+handheld:   30648	    104	   6544	  37296	   91b0	build/handheld/Handheld_F103.elf
+[
+  {
+    "target": "car",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_ENABLE_CALIBRATION_WIZARD": 0
+    },
+    "source_files": 39,
+    "flash_bytes": 42060,
+    "ram_static_bytes": 5124,
+    "ram_reserved_bytes": 9732,
+    "ram_stack_heap_reserve_bytes": 4608,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "bb84e6b6831141dd66216d4daa1611f14ad141caa3666306c4291de57c0540b3",
+    "elf": "build/car/DRV8701_F103.elf",
+    "compiler_warning_lines": 0
+  },
+  {
+    "target": "handheld",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_ENABLE_CALIBRATION_WIZARD": 0
+    },
+    "source_files": 34,
+    "flash_bytes": 30752,
+    "ram_static_bytes": 2040,
+    "ram_reserved_bytes": 6648,
+    "ram_stack_heap_reserve_bytes": 4608,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "c353623850b018600ab19b7d0c0b006088e150455f77a4889fbf495cadbe090a",
+    "elf": "build/handheld/Handheld_F103.elf",
+    "compiler_warning_lines": 0
+  }
+]

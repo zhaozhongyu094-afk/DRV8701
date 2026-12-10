@@ -7,4 +7,4 @@ PASS panel navigation/draft/apply/cancel, stale event rejection, profile entry p
 PASS all native 128x64 firmware frames fit without clipped text
 PASS SIMPLE profile: QUICK status, no wizard, invalid RPM, ordinary settings and explicit locked-menu unlock
 PASS frozen frame, true pixel y, one 32-byte bounded transfer and I2C failure invalidation
-Native 128x64 PNG snapshots: /workspace/scratch/dcbb58d743ea/DRV8701/build/ui_snapshots
+Native 128x64 PNG snapshots: build/ui_snapshots

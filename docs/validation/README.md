@@ -1,68 +1,64 @@
-# 本地完整验证记录 · 1.8.2-dev
+# DRV8701 1.9.1-dev 构建与验证
 
-验证完成时间：2026-12-10 14:43:43（Asia/Shanghai）。总宏 `APP_SIMPLE_STARTUP=0` 与 `=1` 两种标准配置分别完成八阶段验证，均通过。仓库默认宏与配套 HEX 均为 **1：简易启动**。
+固件提交 `6dbd10a9c91082e9d501dabdef66e0c870d096f8`，独立分支 `fix/direct-drive-v3`。 [默认配置](summary.json)和[隐藏向导配置](no_wizard/summary.json)各通过 13 个阶段。主机运行了实际 C 逻辑，Unicorn 执行了双端 ARM ELF。下列数值来自软件测试或工程配置，未在真实 NRF、电机或 Keil 上测量。
 
-本次运行实际 C 源码及已链接 ARM ELF，外设与无线交付由测试环境模拟；没有执行物理板卡烧录或 Keil 编译。GitHub Actions 状态请查看对应提交的远端记录。
+## 默认固件 · 保留可选向导
 
-## 简易模式构建结果
+| 项目 | [车端](../../DRV8701_F103/Objects/DRV8701_F103.hex) | [手持端](../../Handheld_F103/Objects/Handheld_F103.hex) |
+|---|---:|---:|
+| GNU 编译警告 | 0 | 0 |
+| Flash 占用 / 可用字节 | 46,808 / 63,488 | 30,760 / 63,488 |
+| 静态 RAM 字节 | 5,132 | 2,040 |
+| 含堆栈预留的 RAM 字节 | 9,740 / 20,480 | 6,648 / 20,480 |
+| 保留参数区 | 2 KiB | 2 KiB |
 
-| 端 | Flash 字节 / 63,488 | 静态 RAM 字节 | 含栈堆预留 RAM / 20,480 | 编译警告 |
-| --- | ---: | ---: | ---: | ---: |
-| car | 41528 | 5240 | 9852 | 0 |
-| handheld | 30904 | 2060 | 6668 | 0 |
+RAM 预留值来自链接布局。栈峰值未在硬件测量。两个 HEX 的 SHA-256 如下。
 
-栈预留 4096 B、堆预留 512 B；车端另有 4 B 对齐。这里是链接空间预留，没有测量运行时栈峰值。末尾 2 KiB Flash 留给参数，不计入 62 KiB 程序范围。
+```text
+4946c15f5ab1ed572e0d0366450999f0112e7094c9ce88afe1ad96726ab988b4  DRV8701_F103.hex
+ec451a374994e55023a926af6438b03eabf24454de33c0653a7759fef0fcf50d  Handheld_F103.hex
+```
 
-编译器：`arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119`。
+[构建和测试输入清单](source_manifest.json)的汇总摘要为 `f6908c9739f7efd6247ae40495f313ae891c1f18ddc1be72d88b2b368f86f130`。两端的 HEX 摘要均与长时间通信模拟所用版本一致。
 
-## ARM 修复回归
+## 隐藏向导配置
 
-修复前已复现三类失败：首个 ARM 包丢失导致约 1 秒后误发 STOP；车端本地 ARM 后首次 HELLO 误触发 LINK 锁；原中位区 ADC 值在新默认配置下不再归零。修复后的宿主与 ARM ELF 回归通过，详细路径见 [ARM 连接修复记录](../ARM_CONNECTION_FIX.md)。
+[隔离构建记录](no_wizard/build.log)使用同一提交的临时副本。[输入清单](no_wizard/source_manifest.json)仅有 `Shared/project_config.h` 的摘要与默认版不同，`APP_ENABLE_CALIBRATION_WIZARD` 设为 `0U`。双端编译警告均为零。车端 Flash 占 42,060 字节，含堆栈预留 RAM 占 9,732 字节。手持端为 30,752 和 6,648 字节。该配置参加了正常启动、掉线恢复、限幅保存和有损链路测试。300 秒双端持续通信仅在默认版执行。
 
-本轮增加了有限定向丢包、延迟和重复包交付。覆盖首个 ARM/RESULT/ARM_WAIT STATE 丢失、迟到 STATE、同序号重放、STOP 压过 ARM 重试、本地先 ARM 后首次发现，以及首次尚未授权时连续缺失 STATE 再恢复。宿主另覆盖 3 秒超时不发无谓 STOP、迟到会话不复活、对端变化和终态退出、偏中可进入设置。
+```text
+bb84e6b6831141dd66216d4daa1611f14ad141caa3666306c4291de57c0540b3  no_wizard/DRV8701_F103.hex
+c353623850b018600ab19b7d0c0b006088e150455f77a4889fbf495cadbe090a  no_wizard/Handheld_F103.hex
+```
 
-模型没有实现 NRF 半双工周转、硬件 ACK 时序、三项硬件 FIFO、模拟 ADC 噪声或真实 OLED 总线耗时；不能由软件回归推断实际射频距离和硬件响应时间。
+## 结果与适用范围
 
-## 全流程覆盖
+| 证据 | 观察到的结果 |
+|---|---|
+| [双端联调](paired_elf.log) | 只丢 STATE 到 251 ms 时，ADC 样本年龄 3 ms，车端接受控制年龄 14 ms，左右输出 268‰、178‰，锁为 0。随后改变摇杆方向，两轮输出响应。自上电起没有任何遥测也能控制 |
+| [控制中断](paired_elf.log) | 在测试时钟 499 ms 时输出仍非零，达到 500 ms 时归零。偏杆恢复不动，回中再操作可继续。ADC 失效触发暂停 |
+| [持续通信](link_soak.log) | 300,000 ms 虚拟时间，15,000 帧 DRIVE、15,000 帧回传，内含 7,500 帧 STATE，STOP 0 次。四种上电或单端重启场景各 5 轮。该项用正常虚拟链路，丢包另测 |
+| [混合启动标记](mixed_boot.json) | 旧发送端残包与当前 PAUSE、降油门和新启动包同批到达。观察到的油门指令依次为 0、300、0，前后两种情形均归零等待回中 |
+| [有损通信](impaired_link_elf.log) | 三轮各 6 秒虚拟通信，分别使用 0、5、9 ms 任务相位，注入延迟、重复、丢包以及连续 1.4 秒下行中断。每 10 ms 采样的控制年龄最大值依次为 150、215、119 ms，无意外锁定。每轮另测上行完全中断 |
+| [换向寄存器](motor_timing_elf.log) | 两个方向及限幅降零后恢复三种情况，100 ms 死区内维持原方向，重新切换时 CCR 为零，第一步为 10‰ |
+| [手持 Flash](handheld_flash_elf.log) | 25 个模拟断电位置、28 种 HAL 异常、6 个菜单保存结果，以及记录损坏和默认参数回退 |
+| [隐藏向导菜单](no_wizard/remote.log) | 遍历 6 项设置，离线编辑并保存死区，从第三项调整和保存车端限幅 |
+| [遥控器](remote.log) | 7 组宿主测试。含无 ACK / 无 STATE 的 5 分钟逻辑回归、组合键、OLED、按键标定及 GPIO 模拟 SPI |
+| [车端应用](car_elf.log) | 13 组测试。含看门狗写寄存器顺序、复位标志、K4、nFAULT、前台超时、启动失败恢复、重复和回绕、同批暂停、冷启动同标识恢复、配置持久化 |
+| [车端无线](radio_elf.log)与[手持无线](handheld_radio_elf.log) | 分别 9、6 组，覆盖接收地址恢复、异常与超时、配置漂移、重初始化以及旧包清理 |
+| [电驱](control.log) | 向导启用和关闭共 16 组，含限幅、换向、标定、保存失败回退与旧参数迁移 |
+| [显示](ui.log)和[功率](power.log) | 原生 128×64 范围、离线菜单、三路采集有效性及 I²C 异常恢复 |
+| [构建](build.log)与[布局](layout.log) | 两端 GNU 重建，核对 GNU/Keil 向量、工程路径和最后两页 Flash 保留范围 |
 
-- 控制实际源：完整模式 9 组、简易模式 4 组；保存与默认映射、限幅、停机和真实标定状态。
-- 手持实际源：9 个测试二进制，含两种模式的 ADC 归一化和实际 Rocker DMA、严格/简易 Menu、实际 Key 消抖，以及两种 Dashboard/实际字体的 128×64 边界与无文字重叠检查。
-- UI 两种配置：33 + 18 张原生 128×64 单色帧，入口、编辑、锁定菜单、明确解锁与像素边界。
-- 电源、参数区与启动布局回归；两种配置的车端 ARM ELF 各 8 组。
-- 双端 ARM ELF：完整模式 11 组，简易模式 17 组；既有正常驾驶、停机、撤权及重连回归保留。
-- 原程序中位区 PA3 的 1851～2150、PA5 的 1951～2150 每个 ADC 值均归零；区外保持连续有符号输出，保存配置不被默认值覆盖。
-- 两份 ELF 必须解析出完全一致的共享配置；关闭标定不改变真实标定标志。
+## 复现环境
 
-## 配套固件 SHA-256
+Debian GNU/Linux 13.7，x86_64。执行时系统可见 Intel Xeon Platinum 8573C、9 个逻辑 CPU、约 2.30 GHz、9.7 GiB 内存、无交换区。工作盘共 20 GiB，检查时可用约 17 GiB。云端可见资源不代表独占硬件配额。
 
-- [DRV8701_F103.hex](../../DRV8701_F103/Objects/DRV8701_F103.hex)：`21092d42b01c8102a3b034a21432119952f26231f1c2132bf579079fdcb3e5d6`
-- [Handheld_F103.hex](../../Handheld_F103/Objects/Handheld_F103.hex)：`73dfaa2be8020b92218dc8e5a19e53e04758f3e08f64a519c5591c485c94def1`
+GNU Arm GCC 14.2.1、宿主 GCC 14.2.0、Python 3.12.16、Unicorn 2.1.4、pyelftools 0.33。目标 `STM32F103xB`，Cortex-M3，Thumb，软件浮点，C99，`-Os`，newlib-nano。构建脚本按照 Keil 工程 C 源清单，并行编译默认最多 8 个任务。
 
-## 简易模式各阶段日志
+```bash
+python3 tools/validate.py --cc arm-none-eabi-gcc
+python3 tools/validate.py --no-wizard --cc arm-none-eabi-gcc
+python3 tests/run_link_soak.py
+```
 
-| 阶段 | 结果 | 用时（秒） | 日志 |
-| --- | --- | ---: | --- |
-| build | PASS | 2.781 | [build.log](build.log) |
-| control | PASS | 1.418 | [control.log](control.log) |
-| remote | PASS | 1.766 | [remote.log](remote.log) |
-| ui | PASS | 1.457 | [ui.log](ui.log) |
-| power | PASS | 0.220 | [power.log](power.log) |
-| layout | PASS | 0.122 | [layout.log](layout.log) |
-| car_elf | PASS | 0.890 | [car_elf.log](car_elf.log) |
-| paired_elf | PASS | 6.355 | [paired_elf.log](paired_elf.log) |
-
-## 完整标定模式回归
-
-将总宏暂设为 `0U` 后重新构建两端，八阶段均通过；保留原向导、已标定要求和手动 ARM。完成后恢复 `1U` 并重跑全流程，生成上面的默认固件。
-
-[完整模式汇总](strict/summary.json) · [源输入清单](strict/source_manifest.json) · [构建日志](strict/build.log) · [车端 ELF](strict/car_elf.log) · [双端 ELF](strict/paired_elf.log)
-
-完整模式源清单与当前清单的配置差异为总宏取值；它记录该次实际构建输入，不用于指认当前默认二进制。没有宣称遍历所有独立细分宏的组合。
-
-## 可追溯输入
-
-默认简易模式源输入 SHA-256：`adfa088165160a3b79e422ab3d0dc1dcd6243b7c058e4cdd7584bc689b25a9c1`。
-
-[结构化汇总](summary.json) · [逐文件源输入清单](source_manifest.json)
-
-重跑：`python3 tools/validate.py --cc arm-none-eabi-gcc`。构建报告的 `project_switches` 字段来自实际编译器预处理结果。源清单包含工程、源代码、启动/链接文件和测试工具；生成固件、文档和图片不参与源输入哈希。不同编译器可能改变体积、地址和 HEX 哈希，应以对应构建报告为准。
+未执行 Keil Rebuild、ST-LINK 烧录或真实射频与电机操作。虚拟链路和寄存器模型无法测出物理空口时序、干扰、LSI 漂移、板上复位时的输出、电流精度及真实 Flash 掉电行为。台架目标见[验收记录](../IMPLEMENTATION.md)。`strict/` 仅保留 1.8.3 历史记录。

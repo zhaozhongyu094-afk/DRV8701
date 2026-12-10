@@ -21,7 +21,8 @@
 
 #include "gpio.h"
 #include "car_telemetry.h"
-#include "NRF24L01_Define.h"
+#include "NRF24L01.h"
+#include <string.h>
 
 /*全局变量*********************/
 
@@ -491,103 +492,140 @@ void NRF24L01_Tx(void)
 	NRF24L01_W_CE(1);
 }
 
-/**
-  * 函    数：NRF24L01初始化
-  * 参    数：无
-  * 返 回 值：无
-  * 说    明：使用前，需要调用此初始化函数
-  */
-void NRF24L01_Init(void)
+/* Application requests only enqueue a fresh packet. The foreground service
+ * restores the reply pipe after completion and retries failed initialization
+ * without blocking the UI or replaying data from the previous TX FIFO. */
+#define RADIO_RETRY_MS      250U
+#define RADIO_SETTLE_MS       3U
+#define RADIO_HEALTH_MS    1000U
+#define RADIO_TX_TIMEOUT_MS   5U
+
+static HandsetRadioStats stats;
+static uint8_t s_tx_pending, settling;
+static uint32_t s_tx_start, last_check, last_attempt;
+
+void NRF24L01_GetStats(HandsetRadioStats *out) { if(out) *out=stats; }
+uint8_t NRF24L01_Busy(void) { return s_tx_pending; }
+
+static uint8_t ConfigHealthy(void)
 {
-	/*先调用底层的端口初始化*/
-	NRF24L01_GPIO_Init();
-	
-	/*初始化配置一系列寄存器，寄存器值的意义需参考手册中的寄存器描述*/
-	/*以下配置通信双方必须保持一致，否则无法进行通信*/
-	NRF24L01_WriteReg(NRF24L01_CONFIG, 0x0C);		//配置寄存器，不屏蔽中断，使能CRC，CRC为2字节，PWR_UP = 0，PRIM_RX = 0
-	NRF24L01_WriteReg(NRF24L01_EN_AA, 0x3F);		//使能自动应答，开启接收通道0~通道5的自动应答
-	NRF24L01_WriteReg(NRF24L01_EN_RXADDR, 0x01);	//使能接收通道，只开启接收通道0
-	NRF24L01_WriteReg(NRF24L01_SETUP_AW, 0x03);		//设置地址宽度，地址宽度为5字节
-	NRF24L01_WriteReg(NRF24L01_SETUP_RETR, 0x03);	//设置自动重传，间隔250us，重传3次
-	NRF24L01_WriteReg(NRF24L01_RF_CH, 0x02);		//射频通道，频率为(2400 + 2)MHz = 2.402GHz
-	NRF24L01_WriteReg(NRF24L01_RF_SETUP, 0x0E);		//射频设置，通信速率为2Mbps，发射功率为0dBm
-	
-	/*接收通道0的数据包宽度，设置为宏定义NRF24L01_RX_PACKET_WIDTH指定的值*/
-	NRF24L01_WriteReg(NRF24L01_RX_PW_P0, NRF24L01_RX_PACKET_WIDTH);
-	
-	/*接收通道0地址，设置为全局数组NRF24L01_RxAddress指定的地址，地址宽度固定为5字节*/
-	NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0, NRF24L01_RxAddress, 5);
-	
-	/*清空Tx FIFO的所有数据*/
-	NRF24L01_FlushTx();
-	
-	/*清空Rx FIFO的所有数据*/
-	NRF24L01_FlushRx();
-	
-	/*给状态寄存器的位4（MAX_RT）、位5（TX_DS）和位6（RX_DR）写1，清标志位*/
-	NRF24L01_WriteReg(NRF24L01_STATUS, 0x70);
-	
-	/*初始化配置完成，芯片默认进入接收模式*/
-	NRF24L01_Rx();
+    uint8_t address[5];
+    if (NRF24L01_ReadReg(NRF24L01_CONFIG) != 0x0FU ||
+        NRF24L01_ReadReg(NRF24L01_SETUP_AW) != 3U ||
+        NRF24L01_ReadReg(NRF24L01_EN_AA) != 1U ||
+        NRF24L01_ReadReg(NRF24L01_EN_RXADDR) != 1U ||
+        NRF24L01_ReadReg(NRF24L01_SETUP_RETR) != 3U ||
+        NRF24L01_ReadReg(NRF24L01_RF_CH) != 2U ||
+        (NRF24L01_ReadReg(NRF24L01_RF_SETUP) & 0x2EU) != 0x0EU ||
+        NRF24L01_ReadReg(NRF24L01_RX_PW_P0) != NRF24L01_RX_PACKET_WIDTH) return 0;
+    NRF24L01_ReadRegs(NRF24L01_RX_ADDR_P0,address,5);
+    return memcmp(address,NRF24L01_RxAddress,5)==0;
 }
 
-/**
-  * 函    数：NRF24L01发送数据包
-  * 参    数：无
-  * 返 回 值：发送标志位，方便用户了解发送状态
-  * 			1：发送成功，无错误
-  * 			2：达到了最大重发次数仍未收到应答，可能是收发双方配置不一致、接收方不存在、接收FIFO已满或者多个发送数据包碰撞
-  * 			3：状态寄存器的值不合法，可能是设备不存在、断路、短路或者引脚配置不正确
-  * 			4：发送超时，可能是设备未初始化、断路、短路或者引脚配置不正确
-  * 说    明：调用此函数前，直接修改全局数组NRF24L01_TxAddress和NRF24L01_TxPacket来设置发送的地址和数据
-  */
-static uint8_t s_tx_pending;
-static uint32_t s_tx_start;
-uint8_t NRF24L01_Busy(void) { return s_tx_pending; }
+static void LostConfig(void)
+{
+    stats.spi_errors++;
+    stats.ready = settling = s_tx_pending = 0;
+    NRF24L01_W_CE(0);
+    last_attempt = HAL_GetTick();
+}
+
+static void Configure(uint8_t retry)
+{
+    NRF24L01_GPIO_Init();
+    NRF24L01_WriteReg(NRF24L01_CONFIG, 0x0CU);
+    NRF24L01_WriteReg(NRF24L01_SETUP_AW, 3U);
+    if (NRF24L01_ReadReg(NRF24L01_SETUP_AW) != 3U) { LostConfig(); return; }
+    NRF24L01_WriteReg(NRF24L01_EN_AA, 1U);
+    NRF24L01_WriteReg(NRF24L01_EN_RXADDR, 1U);
+    NRF24L01_WriteReg(NRF24L01_SETUP_RETR, 3U);
+    NRF24L01_WriteReg(NRF24L01_RF_CH, 2U);
+    NRF24L01_WriteReg(NRF24L01_RF_SETUP, 0x0EU);
+    NRF24L01_WriteReg(NRF24L01_RX_PW_P0, NRF24L01_RX_PACKET_WIDTH);
+    NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0, NRF24L01_RxAddress, 5);
+    NRF24L01_FlushTx();
+    NRF24L01_FlushRx();
+    NRF24L01_WriteReg(NRF24L01_STATUS, 0x70U);
+    NRF24L01_Rx();
+    if (!ConfigHealthy()) { LostConfig(); return; }
+    if (retry) stats.recoveries++;
+    last_check = last_attempt = HAL_GetTick();
+    settling = 1;
+}
+
+void NRF24L01_Init(void)
+{
+    memset(&stats,0,sizeof(stats));
+    s_tx_pending = settling = 0;
+    Configure(0);
+}
+
 uint8_t NRF24L01_Send(void)
 {
-    if(s_tx_pending) return 0U;
+    if (s_tx_pending || !stats.ready) return 0;
     NRF24L01_W_CE(0);
     NRF24L01_WriteRegs(NRF24L01_TX_ADDR,NRF24L01_TxAddress,5);
     NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0,NRF24L01_TxAddress,5);
     NRF24L01_WriteReg(NRF24L01_STATUS,0x30);
     NRF24L01_FlushTx();
     NRF24L01_WriteTxPayload(NRF24L01_TxPacket,NRF24L01_TX_PACKET_WIDTH);
-    s_tx_start=HAL_GetTick(); s_tx_pending=1U;
+    s_tx_start=HAL_GetTick();
+    s_tx_pending=1;
     NRF24L01_Tx();
-    return 1U; /* queued only; ServiceTx provides the actual ACK result */
+    return 1; /* queued only */
 }
+
+/* 0 = no completion, 1 = hardware ACK, 2 = MAX_RT, 3 = invalid link or
+ * timed-out local transaction. A missed ACK alone is not a failed radio. */
 uint8_t NRF24L01_ServiceTx(void)
 {
     uint8_t status,result;
-    if(!s_tx_pending) return 0;
+    uint32_t now=HAL_GetTick();
+    if (!stats.ready) {
+        if (settling) {
+            if (now-last_attempt>=RADIO_SETTLE_MS) {settling=0;stats.ready=1;}
+        } else if (now-last_attempt>=RADIO_RETRY_MS) Configure(1);
+        return 0;
+    }
+    if (!s_tx_pending) {
+        if (now-last_check>=RADIO_HEALTH_MS) {
+            last_check=now;
+            if (!ConfigHealthy()) LostConfig();
+        }
+        return 0;
+    }
     status=NRF24L01_ReadStatus();
-    if(!(status&0x30U) && HAL_GetTick()-s_tx_start<5U) return 0;
-    result=((status&0x30U)==0x20U)?1U:2U;
+    if ((status&0x30U)==0x30U) {LostConfig();return 3;}
+    if (!(status&0x30U)) {
+        if (now-s_tx_start<RADIO_TX_TIMEOUT_MS) return 0;
+        stats.timeouts++;
+        NRF24L01_W_CE(0);
+        s_tx_pending=stats.ready=0;
+        last_attempt=now;
+        return 3;
+    }
+    if (status&0x20U) {stats.acknowledged++;result=1;}
+    else {stats.max_rt++;result=2;}
     NRF24L01_W_CE(0);
     NRF24L01_WriteReg(NRF24L01_STATUS,0x30);
     NRF24L01_FlushTx();
     NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0,NRF24L01_RxAddress,5);
-    NRF24L01_Rx(); s_tx_pending=0;
+    NRF24L01_Rx();
+    s_tx_pending=0;
+    if (NRF24L01_ReadReg(NRF24L01_CONFIG)!=0x0FU) LostConfig();
     return result;
 }
 
-/**
-  * 函    数：NRF24L01接收数据包
-  * 参    数：无
-  * 返 回 值：接收标志位，方便用户了解接收状态
-  * 			0：未接收到数据包
-  * 			1：成功接收到一个数据包
-  * 			2：状态寄存器的值不合法，可能是设备不存在、断路、短路或者引脚配置不正确
-  * 			3：设备仍处于掉电模式，可能是设备未初始化、曾经断电过、断路、短路或者引脚配置不正确
-  * 说    明：如果收到了数据包，则可直接从全局数组NRF24L01_RxPacket取数据
-  */
 uint8_t NRF24L01_Receive(void)
 {
-    if(s_tx_pending || (NRF24L01_ReadReg(NRF24L01_FIFO_STATUS)&1U)) return 0;
+    uint8_t fifo;
+    if (s_tx_pending || !stats.ready) return 0;
+    fifo=NRF24L01_ReadReg(NRF24L01_FIFO_STATUS);
+    if (fifo==0xFFU) {LostConfig();return 0;}
+    if (fifo&1U) return 0;
     NRF24L01_ReadRxPayload(NRF24L01_RxPacket,NRF24L01_RX_PACKET_WIDTH);
     NRF24L01_WriteReg(NRF24L01_STATUS,0x40);
-    return 1U;
+    return 1;
 }
 
 /**

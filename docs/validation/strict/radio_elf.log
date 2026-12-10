@@ -1,0 +1,9 @@
+PASS radio driver ARM ELF: TX_DS restores both control addresses and subsequent RX/TX
+PASS radio driver ARM ELF: MAX_RT restores both control addresses and subsequent RX/TX
+PASS radio driver ARM ELF: 5 ms TX deadline, including tick wrap, returns to PRX
+PASS radio driver ARM ELF: payload HAL_ERROR and HAL_TIMEOUT recover control reception
+PASS radio driver ARM ELF: SPI setup/cleanup failures stay bounded and recover through Service
+PASS radio driver ARM ELF: burst SPI transactions tolerate one tick edge with bounded timeout
+PASS radio driver ARM ELF: failed FIFO/payload reads cannot return stale or fabricated frames
+PASS radio driver ARM ELF: real HAL SPI: completed byte, one tick edge, 1 ms timeout versus 2 ms
+8/8 radio driver groups passed; physical RF timing remains a bench test.

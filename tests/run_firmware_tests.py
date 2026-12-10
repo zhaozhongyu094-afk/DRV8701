@@ -10,7 +10,7 @@ import ctypes
 import json
 import struct
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -29,10 +29,10 @@ class Vehicle(ctypes.LittleEndianStructure):
               ('left',ctypes.c_int16),('right',ctypes.c_int16),('limit',ctypes.c_uint16),
               ('age',ctypes.c_uint16),('locks',ctypes.c_uint16),('link_lost',ctypes.c_uint8),
               ('estop',ctypes.c_uint8),('zero',ctypes.c_uint8),('verified',ctypes.c_uint8),
-              ('session',ctypes.c_uint32),('revision',ctypes.c_uint32)]
+              ('revision',ctypes.c_uint32)]
 
 class Board:
-    def __init__(self,path,held=None,fault=False):
+    def __init__(self,path,held=None,fault=False,radio_failures=0,flash=None,reset_flags=0):
         self.switches=build_switches(path)
         self.uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB|UC_MODE_MCLASS)
         self.time=0;self.rf=[];self.tx=[];self.serial=[]
@@ -48,7 +48,9 @@ class Board:
                     self.uc.mem_write(s['sh_addr'],s.data())
         for name,base in [('htim2',T2),('htim3',T3),('htim4',T4)]:self.word(self.symbol[name],base)
         self.word(T2+0x2c,999)
-        self.word(0x40021024,2) # LSI ready: watchdog register behaviour is not simulated.
+        self.word(0x40021024,2|reset_flags) # Ready LSI; register writes traced, oscillator not modeled.
+        self.trace_watchdog()
+        if flash is not None:self.uc.mem_write(0x0800f800,flash)
         for port in (A,B,C): self.word(port+8,0xffff);self.word(port+12,0xffff)
         if held:self.pin(*held,False)
         if fault:self.pin(B,3,False)
@@ -58,6 +60,12 @@ class Board:
             self.hook(name,lambda *_:0)
         for name in ('Oled_Init','HAL_I2C_IsDeviceReady'):self.hook(name,lambda *_:1)
         self.hook('HAL_GPIO_WritePin',self.gpio_write)
+        self.radio_inits=0
+        def init_radio(*_):
+            self.radio_inits+=1
+            return int(self.radio_inits<=radio_failures)
+        self.hook('Nrf24_Init',init_radio)
+        self.hook('Nrf24_Healthy',lambda *_:1)
         self.hook('Nrf24_Receive',self.receive)
         self.hook('Nrf24_FlushRx',self.flush)
         self.hook('Nrf24_SendTelemetry',self.transmit)
@@ -65,6 +73,13 @@ class Board:
         self.hook('HAL_FLASHEx_Erase',self.erase)
         self.hook('HAL_FLASH_Program',self.program)
         self.call('BspBuzzer_Init');self.call('App_Init')
+    def trace_watchdog(self):
+        self.iwdg=[]
+        def write(cpu,access,addr,size,value,user):
+            self.iwdg.append((addr-0x40003000,value))
+        self.uc.hook_add(UC_HOOK_MEM_WRITE,write,begin=0x40003000,end=0x4000300b)
+    def check_watchdog(self):
+        assert self.iwdg[:5]==[(0,0xcccc),(0,0x5555),(4,4),(8,624),(0,0xaaaa)],self.iwdg[:5]
     def hook(self,name,fn):
         if name not in self.symbol:return
         if not hasattr(self,'hooks'):self.hooks={}
@@ -108,7 +123,12 @@ class Board:
         for _ in range(ms):
             self.time=(self.time+1)&0xffffffff;self.word(self.symbol['uwTick'],self.time)
             self.call('App_1msTick')
-            if foreground and self.time%10==0:self.call('App_Run')
+            if foreground:
+                if self.time%10==0:self.call('App_Run')
+                else:self.call('Communication_Poll')
+                # Real main() polls continuously. This harness keeps the costly
+                # control/UI pass at 10ms but services queued radio replies each
+                # intervening millisecond; it is not a CPU-cycle timing model.
     def press(self,key,ms=65,foreground=True):
         self.pin(*key,False);self.run(ms,foreground);self.pin(*key,True);self.run(40,foreground)
     def status(self):
@@ -140,31 +160,24 @@ class Board:
         assert self.cal_state()==12
         assert self.call('WheelCalibration_Confirm',1)==0 # skip encoder calibration
         assert self.call('WheelCalibration_Confirm',0)==0 # atomic apply
-        assert self.status().locks==0x40
+        assert self.status().mode==5 and not self.status().locks
         assert self.call('WheelCalibration_Confirm',0)==0 # save
         self.call('WheelCalibration_Close')
-        assert self.call('VehicleControl_RequestUnlock')==0
+        assert self.status().mode==1 and not self.status().locks
         assert self.status().verified and self.zero()
-    def packet(self,kind,seq,payload=b'',session=0,boot=123,receiver=None,flags=0):
-        if receiver is None:receiver=self.word(self.symbol['s_boot'])
-        return struct.pack('<BBBBIIII',0xd7,2,kind,flags,boot,receiver,seq,session)+payload.ljust(12,b'\0')
+    def packet(self,kind,seq,payload=b'',aux=0,boot=123,receiver=None,flags=0,version=3):
+        if receiver is None:receiver=self.word(self.symbol['s_boot']) if kind in (0x14,0x15) else 0
+        return struct.pack('<BBBBIIII',0xd7,version,kind,flags,boot,receiver,seq,aux)+payload.ljust(12,b'\0')
     def send(self,kind,seq,payload=b'',**kwargs):
-        self.rf.append(self.packet(kind,seq,payload,**kwargs));self.run(10)
-    def arm(self):
-        self.send(1,1,struct.pack('<I',15),receiver=0)
-        self.send(0x11,1)
-        assert self.status().mode==2
-        session=self.status().session
-        for seq in range(1,17):
-            self.send(0x10,seq,struct.pack('<hhH',0,0,0),session=session,flags=1);self.run(15)
-        assert self.status().mode==3 and self.zero()
-        return session
+        self.rf.append(self.packet(kind,seq,payload,**kwargs));self.run(12)
+    def control(self,seq,throttle=0,steering=0,age=0,flags=1,**kwargs):
+        self.send(0x10,seq,struct.pack('<hhH',throttle,steering,age),flags=flags,**kwargs)
     def driving(self):
-        self.commission();s=self.arm()
-        for seq in range(17,30):
-            self.send(0x10,seq,struct.pack('<hhH',800,200,0),session=s,flags=1);self.run(15)
+        self.run(300)
+        self.control(1)
+        assert self.status().mode==3 and self.zero()
+        for seq in range(2,30):self.control(seq,800,200)
         assert self.status().left>0 and self.status().right>0
-        return s
     def cli(self,line):
         self.serial.clear()
         for c in (line+'\n').encode():
@@ -172,106 +185,145 @@ class Board:
         self.run(50);return ''.join(self.serial)
 
 
-def test_initial_discovery_and_arm_retry(path):
-    b=Board(path);b.commission()
-    # A local ARM may precede the first handset. Discovery must cancel that
-    # unbound wait, not report the initial peer as a lost/replaced connection.
-    assert b.call('VehicleControl_RequestArm')==1
-    local_session=b.status().session
-    b.send(1,1,struct.pack('<I',15),receiver=0)
-    s=b.status()
-    assert s.mode==1 and not s.locks and not s.session and b.zero(), \
-        ('initial HELLO must return unbound ARM_WAIT to STANDBY',s.mode,s.locks,s.session)
-    assert b.tx[-1][2]==0x80
-    # Retries use the original request sequence and cached result. They must
-    # neither allocate a new session nor extend the original ARM_WAIT deadline.
-    b.send(0x11,1);session=b.status().session;started=b.time
-    assert b.status().mode==2 and session and session!=local_session
-    b.run(2000);b.send(0x11,1)
-    assert b.status().mode==2 and b.status().session==session and b.zero()
-    result=b.tx[-1]
-    assert result[2]==0x84 and result[20:22]==b'\x11\x01'
-    assert struct.unpack_from('<I',result,22)[0]==1
-    assert struct.unpack_from('<I',result,16)[0]==session
-    b.run(3000-(b.time-started))
-    assert b.status().mode==1 and not b.status().session and not b.status().locks and b.zero()
-    # A subsequent fresh request still completes the ordinary neutral handshake.
-    b.send(0x11,2);new_session=b.status().session
-    assert new_session and new_session!=session
-    for seq in range(1,15):
-        b.send(0x10,seq,struct.pack('<hhH',0,0,0),session=new_session,flags=1);b.run(15)
-    assert b.status().mode==3 and b.zero()
-    b.send(0x11,2)
-    assert b.status().mode==3 and b.status().session==new_session and b.zero()
-    print('PASS ARM ELF: initial discovery cancels only unbound local ARM; same-sequence retries preserve session and deadline')
+def test_stream(path):
+    b=Board(path);b.run(300)
+    b.control(1,800);assert b.status().mode==1 and b.zero()
+    for bad in [dict(age=76),dict(flags=0),dict(version=2),dict(aux=1),dict(receiver=42),dict(boot=0)]:
+        b.control(2,**bad)
+        assert b.status().mode==1 and b.zero()
+    b.control(2,1001);b.control(3,0,-1001)
+    b.control(4);b.control(5,800);assert b.status().mode==3 and not b.zero()
+    for _ in range(43):b.control(5,800)
+    assert b.zero() and b.status().mode==1 and b.status().link_lost and not b.status().locks
+    b.control(4);b.control(6,800);assert b.zero() and b.status().mode==1
+    b.control(7);b.control(8,900);assert not b.zero()
+    b.send(2,9);b.control(8,900);assert b.zero() and b.status().mode==1
+    b.control(10);b.control(11,500);assert not b.zero()
+    b.control(1,800,boot=124);assert b.zero() and not b.status().locks
+    b.control(12,boot=123);b.control(13,900,boot=123);assert b.zero()
+    b.control(2,boot=124);b.control(3,800,boot=124);assert not b.zero()
+    print('PASS stream: non-neutral startup, invalid ADC/range/peer/version, duplicate expiry, PAUSE ordering, sender restart and recovery')
+    b=Board(path);b.run(300)
+    b.control(0xfffffffe);b.control(0xffffffff,600);b.control(0,700)
+    assert b.status().throttle==700 and not b.zero()
+    b.control(0xffffffff,400);assert b.status().throttle==700
+    b.run(510)
+    b.rf.extend(b.packet(0x10,seq,struct.pack('<hhH',v,0,0),flags=1) for seq,v in [(1,0),(2,900)])
+    b.run(12);assert b.zero() and b.status().mode==1
+    print('PASS sequence wrap and queued center + nonzero after outage cannot restart from backlog')
 
-def test_peer_change_and_stop_priority(path):
-    for remote in (False,True):
-        b=Board(path);b.commission()
-        if remote:
-            b.arm()
-        else:
-            b.send(1,1,struct.pack('<I',15),receiver=0);b.send(0x11,1)
-            assert b.status().mode==2
-        b.send(1,1,struct.pack('<I',15),receiver=0,boot=124)
-        assert b.status().mode==6 and b.status().locks&8 and not b.status().session and b.zero()
-    # The FIFO is drained before requests run: STOP dominates both a retry and
-    # a new ARM, regardless of their arrival order in that hardware batch.
-    for order in ((1,0x13,2),(2,0x13,1)):
-        b=Board(path);b.commission()
-        b.send(1,1,struct.pack('<I',15),receiver=0);b.send(0x11,1)
-        assert b.status().mode==2
-        b.rf.extend(b.packet(0x13,5,b'\x01') if item==0x13 else b.packet(0x11,item)
-                    for item in order)
-        b.run(10)
-        assert b.status().mode==6 and b.status().locks&2 and not b.status().session and b.zero()
-        result=b.tx[-1]
-        assert result[2]==0x84 and result[20:22]==b'\x13\x00'
-        assert struct.unpack_from('<I',result,22)[0]==5
-    print('PASS ARM ELF: established-peer changes still lock; queued STOP outranks repeated and new ARM requests')
+def test_restart_and_pause(path):
+    b=Board(path);b.driving()
+    b.rf=[b.packet(2,30),b.packet(0x10,31,struct.pack('<hhH',900,0,0),flags=1)]
+    b.run(12)
+    assert b.zero() and b.status().mode==1
+    b.control(32);b.control(33,800);assert not b.zero()
+    b.rf=[b.packet(2,30),b.packet(0x10,34,struct.pack('<hhH',800,0,0),flags=1)]
+    b.run(12);assert not b.zero()
+    print('PASS same-FIFO PAUSE before throttle is honored, old PAUSE cannot stop a newer stream')
+    b.control(15000,800);b.run(510)
+    b.control(1);b.control(2,800);b.control(3,800)
+    assert b.status().mode==1 and b.zero()
+    b.control(4);b.control(4);assert b.status().mode==1
+    b.control(5);b.control(6,800)
+    assert b.status().mode==3 and not b.zero()
+    print('PASS repeated cold boot tag: reject lone replay and deflection; recover low counter on consecutive center samples')
+
+def test_mixed_boot_fifo(path):
+    b=Board(path);b.driving()
+    def drive(boot,seq,throttle):
+        return b.packet(0x10,seq,struct.pack('<hhH',throttle,0,0),flags=1,boot=boot)
+    def batch(*frames):
+        b.rf=list(frames);b.run(12)
+        return b.status()
+    b.control(1,boot=124);b.control(2,800,boot=124)
+    assert not b.zero()
+    old=drive(123,30,900)
+    s=batch(b.packet(2,3,boot=124),old)
+    assert b.zero() and s.mode==1, ('current PAUSE lost',s.mode,s.throttle)
+    b.control(4,boot=124);b.control(5,800,boot=124)
+    s=batch(drive(124,6,300),old)
+    assert s.mode==3 and s.throttle==300, ('latest DRIVE lost',s.mode,s.throttle)
+    s=batch(drive(124,8,500),old,drive(124,7,600))
+    assert s.throttle==500, 'retired peer split newest-sequence comparison'
+    s=batch(b.packet(2,9,boot=124),old,drive(124,10,900))
+    assert b.zero() and s.mode==1, 'mixed PAUSE fence lost'
+    b.control(11,boot=124);b.control(12,700,boot=124)
+    assert not b.zero()
+    s=batch(drive(125,1,600),drive(124,13,900))
+    assert b.zero() and s.mode==1, ('reboot masked by old boot',s.mode,s.throttle)
+    b.control(2,boot=125);b.control(3,600,boot=125)
+    assert not b.zero()
+    s=batch(drive(125,4,500),b.packet(0x13,1,b'\x01',boot=124),drive(126,1,800))
+    assert s.locks and b.zero(), 'STOP must win across boots'
+    print('PASS mixed-boot FIFO: current PAUSE, latest DRIVE, reboot, STOP priority')
+
+def test_config(path):
+    b=Board(path);b.run(300);b.send(2,1)
+    rev=b.status().revision;data=struct.pack('<HI',250,rev)
+    b.send(0x14,1,data,receiver=77);assert b.status().limit==300
+    b.send(0x14,1,data);assert b.status().limit==250
+    result=b.tx[-1];assert result[20:22]==b'\x14\x00'
+    b.send(0x14,1,data);assert b.tx[-1][20:]==result[20:]
+    b.send(0x14,2,data);assert b.tx[-1][21]==7
+    b.send(0x15,1,struct.pack('<I',b.status().revision));assert b.tx[-1][21]==0
+    old=bytes(b.uc.mem_read(0x0800f800,2048))
+    b=Board(path,flash=old);assert b.status().limit==250 and not b.status().verified
+    print('PASS addressed configuration, retries, stale revision conflict, flash persistence and honest defaults')
+    b=Board(path);b.commission()
+    if b.switches['APP_ENABLE_CALIBRATION_WIZARD']:
+        old=bytes(b.uc.mem_read(0x0800f800,2048));b=Board(path,flash=old)
+        assert b.status().verified and b.zero() and b.status().mode==1
+        print('PASS optional wheel wizard, local save and reboot with retained mappings and no lock')
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('elf',nargs='?',type=Path,default=ROOT/'build/car/DRV8701_F103.elf')
     path=p.parse_args().elf
-    b=Board(path,held=K4);b.run(35,False)
+    b=Board(path,held=K4,reset_flags=1<<29);b.check_watchdog();b.run(35,False)
     assert b.zero() and b.status().locks&1
     b.pin(*K4,True);b.run(300);assert b.call('VehicleControl_RequestUnlock')==0
-    expected=5 if b.switches['APP_REQUIRE_WHEEL_CALIBRATION'] else 1
-    assert b.call('VehicleControl_RequestArm')==expected
-    assert not b.status().verified and b.zero() # permitting defaults never fabricates calibration
-    b.call('VehicleControl_RequestDisarm')
+    assert not b.status().verified and b.zero()
     for line in ('M1 RUN','M2 DUTY 300','DRIVE 1000 0'):
         assert 'UNSUPPORTED' in b.cli(line) and b.zero()
-    print('PASS ARM ELF: held-boot K4, explicit unlock, configured calibration gate, removed CLI bypasses')
+    assert b.call('App_ResetFlags')&(1<<29) and len(b.iwdg)>5
+    print('PASS IWDG write order, feeds and reset flags; held K4, explicit unlock and CLI boundaries')
     b=Board(path,fault=True);b.run(100);assert b.zero() and b.status().locks==0
     b.pin(B,3,True);b.run(200);assert b.status().locks==0
     b.pin(B,3,False);b.call('App_FaultInputChanged',1<<3);assert b.zero() and b.status().locks&4
-    print('PASS ARM ELF: startup fault filter inhibits output; later nFAULT immediately locks both wheels')
-    b=Board(path);session=b.driving()
+    print('PASS startup filter and later nFAULT lock')
+    b=Board(path);b.driving()
     page=b.word(b.call('Panel_State'))
     b.press(K2);assert b.word(b.call('Panel_State'))==(page+1)%5 and b.status().mode==3
-    b.send(0x10,30,struct.pack('<hhH',800,200,0),session=session,flags=1)
+    b.control(30,800,200)
     b.pin(*K1,False);b.pin(*K4,False);b.run(1,False)
     assert b.zero()
     b.run(30,False);assert b.status().locks&1
-    print('PASS ARM ELF: configured startup + V2 ARM/neutral/drive, read-only page navigation, K4 chord without foreground')
-    b=Board(path);session=b.driving();b.run(60,False)
+    print('PASS page navigation and K4 chord without foreground')
+    b=Board(path);b.driving();b.run(60,False)
     assert b.zero() and b.status().locks&0x10 and b.call('VehicleControl_RequestUnlock')!=0
-    print('PASS ARM ELF: stalled foreground locks on independent 1ms deadline; no simple unlock')
-    b=Board(path);session=b.driving()
-    for _ in range(55):b.send(2,100+_,b'\x00') # telemetry cannot extend valid drive lifetime
-    assert b.zero() and b.status().locks&8
-    b.send(0x10,99,struct.pack('<hhH',800,200,0),session=session,flags=1)
-    assert b.zero() and b.status().mode==6
-    print('PASS ARM ELF: POLL is not a drive heartbeat; reconnect/stale session cannot restart')
-    b=Board(path);session=b.driving();b.send(0x13,5,b'\x01')
-    assert b.zero() and b.status().locks&2
-    b.send(0x10,99,struct.pack('<hhH',800,200,0),session=session,flags=1)
-    assert b.zero()
-    print('PASS ARM ELF: protocol STOP latches output zero; subsequent DRIVE cannot regain authority')
-    test_initial_discovery_and_arm_retry(path)
-    test_peer_change_and_stop_priority(path)
-    print('All linked firmware integration checks passed (virtual peripherals; hardware acceptance still required).')
+    print('PASS stalled foreground stops on independent 1ms deadline')
+    for position in range(3):
+        b=Board(path);b.driving()
+        b.rf=[b.packet(2,40),b.packet(0x10,41,struct.pack('<hhH',800,0,0),flags=1)]
+        b.rf.insert(position,b.packet(0x13,5,b'\x01'));b.run(12)
+        assert b.zero() and b.status().locks&2 and b.tx[-1][20:22]==b'\x13\x00'
+        b.control(42);b.control(43,800);assert b.zero() and b.status().mode==6
+    print('PASS explicit STOP wins every FIFO position and survives subsequent DRIVE')
+    b=Board(path,radio_failures=2);b.run(240);assert b.radio_inits==1
+    b.run(290);assert b.radio_inits==3
+    b.control(1);b.control(2,800);assert not b.zero()
+    b.hook('Nrf24_Healthy',lambda *_:0);b.run(1050)
+    assert b.radio_inits>=4 and b.zero() and not b.status().locks
+    b.hook('Nrf24_Healthy',lambda *_:1)
+    b.control(3,600);assert b.zero()
+    b.control(4);b.control(5,800);assert not b.zero()
+    assert all(label in b.cli('NRF?') for label in ('CTRL_MS=', 'MAX_RT=', 'REINIT='))
+    print('PASS two initial radio failures and later failed configuration check recover without reboot')
+    test_stream(path)
+    test_restart_and_pause(path)
+    test_mixed_boot_fifo(path)
+    test_config(path)
+    print('All linked car checks passed (simulated peripherals).')
 
 if __name__=='__main__':main()

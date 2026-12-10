@@ -1,9 +1,14 @@
-PASS ARM ELF: held-boot K4, explicit unlock, configured calibration gate, removed CLI bypasses
-PASS ARM ELF: startup fault filter inhibits output; later nFAULT immediately locks both wheels
-PASS ARM ELF: configured startup + V2 ARM/neutral/drive, read-only page navigation, K4 chord without foreground
-PASS ARM ELF: stalled foreground locks on independent 1ms deadline; no simple unlock
-PASS ARM ELF: POLL is not a drive heartbeat; reconnect/stale session cannot restart
-PASS ARM ELF: protocol STOP latches output zero; subsequent DRIVE cannot regain authority
-PASS ARM ELF: initial discovery cancels only unbound local ARM; same-sequence retries preserve session and deadline
-PASS ARM ELF: established-peer changes still lock; queued STOP outranks repeated and new ARM requests
-All linked firmware integration checks passed (virtual peripherals; hardware acceptance still required).
+PASS IWDG write order, feeds and reset flags; held K4, explicit unlock and CLI boundaries
+PASS startup filter and later nFAULT lock
+PASS page navigation and K4 chord without foreground
+PASS stalled foreground stops on independent 1ms deadline
+PASS explicit STOP wins every FIFO position and survives subsequent DRIVE
+PASS two initial radio failures and later failed configuration check recover without reboot
+PASS stream: non-neutral startup, invalid ADC/range/peer/version, duplicate expiry, PAUSE ordering, sender restart and recovery
+PASS sequence wrap and queued center + nonzero after outage cannot restart from backlog
+PASS same-FIFO PAUSE before throttle is honored, old PAUSE cannot stop a newer stream
+PASS repeated cold boot tag: reject lone replay and deflection; recover low counter on consecutive center samples
+PASS mixed-boot FIFO: current PAUSE, latest DRIVE, reboot, STOP priority
+PASS addressed configuration, retries, stale revision conflict, flash persistence and honest defaults
+PASS optional wheel wizard, local save and reboot with retained mappings and no lock
+All linked car checks passed (simulated peripherals).

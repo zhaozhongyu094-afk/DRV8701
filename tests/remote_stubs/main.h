@@ -7,6 +7,7 @@ extern TestIwdg test_iwdg;
 typedef struct {uint32_t CSR;} TestRcc;
 extern TestRcc test_rcc;
 #define RCC (&test_rcc)
+#define RCC_CSR_RMVF (1UL<<24)
 #define RCC_CSR_LSION 1U
 #define RCC_CSR_LSIRDY 2U
 uint32_t HAL_GetTick(void);

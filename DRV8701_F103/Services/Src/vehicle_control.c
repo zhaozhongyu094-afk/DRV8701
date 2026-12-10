@@ -6,26 +6,18 @@
 #include "bsp_input.h"
 #include "fault_manager.h"
 #include "wheel_calibration.h"
+#include "car_telemetry.h"
 #include <string.h>
 
-#define ARM_NEUTRAL_MS 300U
-#define ARM_MIN_FRAMES 5U
-#define ARM_MAX_GAP_MS 75U
-#define ARM_WAIT_MS 3000U
-#define INPUT_MAX_AGE_MS 100U
 #define CAL_PULSE_MS 500U
 #define CAL_PWM_CAP 100U
 static volatile VehicleStatus_t s_vehicle;
-static volatile uint32_t s_last_drive_ms,s_arm_started,s_last_arm_frame,s_neutral_since;
-static uint32_t s_session_counter,s_drive_seq;
-static volatile uint8_t s_drive_seq_valid,s_neutral_frames,s_neutral_started;
+static volatile uint32_t s_last_drive_ms;
+static uint32_t s_drive_seq;
+static uint8_t s_drive_seen;
 static volatile uint8_t s_pulse_active,s_pulse_motor;
 static volatile uint32_t s_pulse_started;
 static volatile int16_t s_pulse_duty;
-static uint32_t s_input_ms;
-static int16_t s_input_throttle,s_input_steering;
-static uint8_t s_input_seen;
-static uint8_t s_drive_seen;
 
 static int16_t Deadband(int16_t v)
 {
@@ -36,19 +28,11 @@ static uint8_t OutputsZero(void)
 {
     return BspMotor_GetOutput(MOTOR_1)==0 && BspMotor_GetOutput(MOTOR_2)==0;
 }
-static uint8_t DriveConfigurationAllowed(void)
+static void StopOutputs(void)
 {
-    const AppParameters_t *p=Parameters_Get();
-    /* Quick start accepts a valid saved/default map without claiming calibration.
-     * Keep this policy identical at ARM and at the final physical-output gate. */
-    return Parameters_Validate(p) &&
-           (!APP_REQUIRE_WHEEL_CALIBRATION || p->wheel_verified);
-}
-static void Revoke(void)
-{
-    s_vehicle.session=0; s_vehicle.throttle=0; s_vehicle.steering=0;
+    s_vehicle.throttle=0; s_vehicle.steering=0;
     s_vehicle.left_output=0; s_vehicle.right_output=0;
-    s_pulse_active=0; s_neutral_frames=0; s_neutral_started=0; s_drive_seq_valid=0;
+    s_pulse_active=0;
     MotorControl_StopAllImmediate();
 }
 void VehicleControl_Init(void)
@@ -57,11 +41,8 @@ void VehicleControl_Init(void)
     s_vehicle.mode=VEHICLE_MODE_STANDBY;
     s_vehicle.speed_limit=Parameters_Get()->remote_limit;
     s_vehicle.link_age_ms=UINT16_MAX;
-    s_session_counter=0; s_input_seen=0; s_input_ms=0; s_drive_seen=0;
-    s_input_throttle=s_input_steering=0;
-    s_last_drive_ms=HAL_GetTick(); s_arm_started=s_last_drive_ms;
-    s_pulse_active=0; s_drive_seq_valid=0; s_neutral_frames=0; s_neutral_started=0;
-    Revoke();
+    s_drive_seen=0; s_last_drive_ms=HAL_GetTick();
+    StopOutputs();
     if(!Parameters_Validate(Parameters_Get())) VehicleControl_RequestStop(VEHICLE_STOP_CONFIG);
 }
 void VehicleControl_RequestStop(uint16_t reason)
@@ -69,108 +50,74 @@ void VehicleControl_RequestStop(uint16_t reason)
     uint32_t irq=__get_PRIMASK(); __disable_irq();
     s_vehicle.lock_mask|=reason;
     s_vehicle.mode=VEHICLE_MODE_LOCKED;
-    s_vehicle.link_lost=(s_vehicle.lock_mask&VEHICLE_STOP_LINK)?1:0;
     s_vehicle.estop_latched=(s_vehicle.lock_mask&(VEHICLE_STOP_KEY|VEHICLE_STOP_REMOTE))?1:0;
-    Revoke();
+    StopOutputs();
     __set_PRIMASK(irq);
 }
-void VehicleControl_RequestDisarm(void)
+void VehicleControl_WaitForCenter(void)
 {
     uint32_t irq=__get_PRIMASK(); __disable_irq();
-    if(s_vehicle.mode==VEHICLE_MODE_CAL) {
-        VehicleControl_RequestStop(VEHICLE_STOP_CAL_ABORT);
-    } else {
-        Revoke();
-        s_vehicle.mode=s_vehicle.lock_mask?VEHICLE_MODE_LOCKED:VEHICLE_MODE_STANDBY;
+    if(s_vehicle.mode==VEHICLE_MODE_STANDBY || s_vehicle.mode==VEHICLE_MODE_REMOTE) {
+        StopOutputs();
+        s_vehicle.mode=VEHICLE_MODE_STANDBY;
     }
     __set_PRIMASK(irq);
 }
 uint8_t VehicleControl_IsCentered(void)
 {
-    if(!s_input_seen || HAL_GetTick()-s_input_ms>=APP_VEHICLE_REMOTE_TIMEOUT_MS) return 1;
-    return Deadband(s_input_throttle)==0 && Deadband(s_input_steering)==0;
+    /* Missing, stale and rejected samples cannot stand in for neutral. */
+    return VehicleControl_IsRemoteLinkOk() && !s_vehicle.throttle && !s_vehicle.steering;
 }
-ControlResult_t VehicleControl_RequestArm(void)
+static void ExpireDrive(uint32_t now)
 {
-    uint32_t irq=__get_PRIMASK(),now=HAL_GetTick();
-    ControlResult_t result=CONTROL_PENDING;
-    __disable_irq();
-    if(FaultManager_InhibitMask()) result=CONTROL_DENIED_FAULT;
-    else if(BspInput_StopPressed() || s_vehicle.lock_mask || s_vehicle.mode!=VEHICLE_MODE_STANDBY) result=CONTROL_DENIED_MODE;
-    else if(!DriveConfigurationAllowed() || Parameters_Get()->remote_limit==0)
-        result=CONTROL_DENIED_CONFIG;
-    else if(!VehicleControl_IsCentered() || !OutputsZero()) result=CONTROL_DENIED_CENTER;
-    else {
-        Revoke();
-        if(++s_session_counter==0) ++s_session_counter;
-        s_vehicle.session=s_session_counter;
-        s_vehicle.mode=VEHICLE_MODE_ARM_WAIT;
-        s_arm_started=now; s_last_arm_frame=now;
+    if(s_vehicle.mode==VEHICLE_MODE_REMOTE && now-s_last_drive_ms>=APP_VEHICLE_REMOTE_TIMEOUT_MS) {
+        StopOutputs();
+        s_vehicle.mode=VEHICLE_MODE_STANDBY;
+        s_vehicle.link_lost=1;
     }
-    __set_PRIMASK(irq); return result;
 }
-uint32_t VehicleControl_GetSession(void) { return s_vehicle.session; }
 void VehicleControl_SafetyTick1ms(void)
 {
-    uint32_t now=HAL_GetTick();
-    if(s_vehicle.mode==VEHICLE_MODE_REMOTE && now-s_last_drive_ms>=APP_VEHICLE_REMOTE_TIMEOUT_MS)
-        VehicleControl_RequestStop(VEHICLE_STOP_LINK);
-    else if(s_vehicle.mode==VEHICLE_MODE_ARM_WAIT && now-s_arm_started>=ARM_WAIT_MS)
-        VehicleControl_RequestDisarm();
+    uint32_t irq=__get_PRIMASK(),now;
+    __disable_irq(); now=HAL_GetTick();
+    ExpireDrive(now);
     if(s_pulse_active && (s_vehicle.mode!=VEHICLE_MODE_CAL || s_vehicle.lock_mask ||
        now-s_pulse_started>=CAL_PULSE_MS)) VehicleControl_EndPulse();
-}
-void VehicleControl_InvalidateArmNeutral(void)
-{
-    uint32_t irq=__get_PRIMASK(); __disable_irq();
-    if(s_vehicle.mode==VEHICLE_MODE_ARM_WAIT) { s_neutral_started=0; s_neutral_frames=0; }
     __set_PRIMASK(irq);
 }
-ControlResult_t VehicleControl_AcceptDrive(uint32_t session,uint32_t seq,int16_t throttle,
+ControlResult_t VehicleControl_AcceptDrive(uint32_t seq,int16_t throttle,
                                           int16_t steering,uint16_t age,uint8_t adc_valid)
 {
-    uint32_t irq,now=HAL_GetTick();
-    uint8_t centered;
+    uint32_t irq=__get_PRIMASK(),now;
+    ControlResult_t result=CONTROL_OK;
+    __disable_irq(); now=HAL_GetTick();
+    /* A first packet after a gap can precede the periodic timeout handler. */
+    ExpireDrive(now);
     if(throttle < -1000 || throttle > 1000 || steering < -1000 || steering > 1000 ||
-       !adc_valid || age>INPUT_MAX_AGE_MS) { VehicleControl_InvalidateArmNeutral(); return CONTROL_RANGE; }
-    VehicleControl_SafetyTick1ms();
-    irq=__get_PRIMASK(); __disable_irq();
-    if(s_vehicle.mode==VEHICLE_MODE_STANDBY && session==0) {
-        /* Observe fresh input for safe settings; never grants permission/renews drive. */
-        s_input_throttle=throttle; s_input_steering=steering; s_input_ms=now; s_input_seen=1;
-        __set_PRIMASK(irq); return CONTROL_DENIED_MODE;
-    }
-    if(FaultManager_InhibitMask()) { __set_PRIMASK(irq); return CONTROL_DENIED_FAULT; }
-    if(s_vehicle.lock_mask || !session || session!=s_vehicle.session ||
-       (s_vehicle.mode!=VEHICLE_MODE_ARM_WAIT && s_vehicle.mode!=VEHICLE_MODE_REMOTE)) {
-        VehicleControl_InvalidateArmNeutral(); __set_PRIMASK(irq); return CONTROL_DENIED_MODE;
-    }
-    if(s_drive_seq_valid && !Newer(seq,s_drive_seq)) { VehicleControl_InvalidateArmNeutral(); __set_PRIMASK(irq); return CONTROL_DENIED_MODE; }
-    s_drive_seq=seq; s_drive_seq_valid=1;
-    s_input_throttle=throttle; s_input_steering=steering; s_input_ms=now; s_input_seen=1;
-    throttle=Deadband(throttle); steering=Deadband(steering);
-    centered=throttle==0 && steering==0;
-    if(s_vehicle.mode==VEHICLE_MODE_ARM_WAIT) {
-        if(!centered || now-s_last_arm_frame>ARM_MAX_GAP_MS) {
-            s_neutral_started=0; s_neutral_frames=0;
+       !adc_valid || age>CP_ADC_AGE_MS) result=CONTROL_RANGE;
+    else if(FaultManager_InhibitMask()) result=CONTROL_DENIED_FAULT;
+    else if(s_vehicle.lock_mask || BspInput_StopPressed() ||
+            (s_vehicle.mode!=VEHICLE_MODE_STANDBY && s_vehicle.mode!=VEHICLE_MODE_REMOTE))
+        result=CONTROL_DENIED_MODE;
+    else if(!Parameters_Validate(Parameters_Get()) || !Parameters_Get()->remote_limit)
+        result=CONTROL_DENIED_CONFIG;
+    else if(s_vehicle.mode==VEHICLE_MODE_REMOTE && !Newer(seq,s_drive_seq))
+        result=CONTROL_DENIED_MODE;
+    else {
+        throttle=Deadband(throttle); steering=Deadband(steering);
+        if(s_vehicle.mode==VEHICLE_MODE_STANDBY && (throttle || steering)) {
+            result=CONTROL_DENIED_CENTER;
+        } else {
+            /* A new source starts with a real neutral sample. Only a newer
+             * packet can command motion. Rejected frames never reset the age. */
+            s_drive_seq=seq; s_last_drive_ms=now; s_drive_seen=1;
+            s_vehicle.throttle=throttle; s_vehicle.steering=steering;
+            s_vehicle.mode=VEHICLE_MODE_REMOTE;
+            s_vehicle.link_lost=0;
         }
-        s_last_arm_frame=now;
-        if(centered) {
-            if(!s_neutral_started) { s_neutral_since=now; s_neutral_started=1; }
-            if(s_neutral_frames<UINT8_MAX) ++s_neutral_frames;
-            if(s_neutral_frames>=ARM_MIN_FRAMES && now-s_neutral_since>=ARM_NEUTRAL_MS) {
-                s_vehicle.mode=VEHICLE_MODE_REMOTE;
-                s_last_drive_ms=now; s_drive_seen=1;
-                /* Grant frame is neutral; motion needs a subsequent fresh DRIVE. */
-                s_vehicle.throttle=0; s_vehicle.steering=0;
-                __set_PRIMASK(irq); return CONTROL_OK;
-            }
-        }
-        __set_PRIMASK(irq); return CONTROL_PENDING;
     }
-    s_vehicle.throttle=throttle; s_vehicle.steering=steering;
-    s_last_drive_ms=now;
-    __set_PRIMASK(irq); return CONTROL_OK;
+    __set_PRIMASK(irq);
+    return result;
 }
 static void ApplyDrive(void)
 {
@@ -208,13 +155,20 @@ ControlResult_t VehicleControl_RequestUnlock(void)
     else if(FaultManager_InhibitMask()) result=CONTROL_DENIED_FAULT;
     else if(s_vehicle.lock_mask&VEHICLE_STOP_OVERRUN) result=CONTROL_DENIED_MODE;
     else if(BspInput_StopPressed() || (BspInput_GetHeld()&BSP_INPUT_KEY4)) result=CONTROL_DENIED_MODE;
-    else if(!VehicleControl_IsCentered() || !OutputsZero()) result=CONTROL_DENIED_CENTER;
+    else if(!OutputsZero()) result=CONTROL_DENIED_CENTER;
     else if(!Parameters_Validate(Parameters_Get())) result=CONTROL_DENIED_CONFIG;
     else {
-        Revoke(); s_vehicle.lock_mask=0; s_vehicle.link_lost=0; s_vehicle.estop_latched=0;
+        StopOutputs(); s_vehicle.lock_mask=0; s_vehicle.link_lost=0; s_vehicle.estop_latched=0;
         s_vehicle.mode=VEHICLE_MODE_STANDBY;
     }
     __set_PRIMASK(irq); return result;
+}
+static uint8_t Parked(void)
+{
+    /* Offline local settings are available at rest. During live control both
+     * the latest input and the actual, ramped outputs must be zero. */
+    return OutputsZero() && !s_pulse_active &&
+           (s_vehicle.mode!=VEHICLE_MODE_REMOTE || VehicleControl_IsCentered());
 }
 ControlResult_t VehicleControl_RequestLimit(uint16_t value,uint32_t expected,uint8_t remote)
 {
@@ -222,13 +176,12 @@ ControlResult_t VehicleControl_RequestLimit(uint16_t value,uint32_t expected,uin
     if(value>APP_MOTOR_MAX_DUTY_PERMILLE) return CONTROL_RANGE;
     if(expected!=Parameters_Revision()) return CONTROL_REV_CONFLICT;
     if(FaultManager_InhibitMask()) return CONTROL_DENIED_FAULT;
-    if(remote && (s_vehicle.mode!=VEHICLE_MODE_STANDBY || s_vehicle.lock_mask)) return CONTROL_DENIED_MODE;
-    if(s_vehicle.mode==VEHICLE_MODE_CAL) return CONTROL_DENIED_MODE;
-    if(value>old && (!OutputsZero() || !VehicleControl_IsCentered())) return CONTROL_DENIED_CENTER;
-    if(s_vehicle.mode!=VEHICLE_MODE_MAINT && (value>old || !value || s_vehicle.mode==VEHICLE_MODE_ARM_WAIT))
-        VehicleControl_RequestDisarm();
+    if(s_vehicle.mode==VEHICLE_MODE_CAL || s_vehicle.lock_mask ||
+       (remote && s_vehicle.mode!=VEHICLE_MODE_STANDBY && s_vehicle.mode!=VEHICLE_MODE_REMOTE))
+        return CONTROL_DENIED_MODE;
+    if((remote || value>old) && !Parked()) return CONTROL_DENIED_CENTER;
+    if(value>old || !value) VehicleControl_WaitForCenter();
     if(Parameters_SetRemoteLimit(value)!=HAL_OK) return CONTROL_RANGE;
-    if(value<old) MotorControl_ClampImmediate(value);
     return CONTROL_OK;
 }
 uint8_t VehicleControl_CanEditConfiguration(void)
@@ -240,8 +193,7 @@ uint8_t VehicleControl_CanEditConfiguration(void)
 }
 uint8_t VehicleControl_CanSave(void)
 {
-    return OutputsZero() && !s_pulse_active && !s_vehicle.session && !FaultManager_InhibitMask() &&
-           s_vehicle.mode!=VEHICLE_MODE_REMOTE && s_vehicle.mode!=VEHICLE_MODE_ARM_WAIT;
+    return Parked() && !s_vehicle.lock_mask && !FaultManager_InhibitMask();
 }
 ControlResult_t VehicleControl_RequestSave(uint32_t expected)
 {
@@ -249,28 +201,45 @@ ControlResult_t VehicleControl_RequestSave(uint32_t expected)
     if(!VehicleControl_CanSave()) return CONTROL_DENIED_MODE;
     return Parameters_Save()==HAL_OK?CONTROL_OK:CONTROL_SAVE_ERROR;
 }
+static ControlResult_t BeginLocal(VehicleMode_t mode)
+{
+    uint32_t irq=__get_PRIMASK();
+    ControlResult_t result=CONTROL_OK;
+    __disable_irq();
+    if(FaultManager_InhibitMask()) result=CONTROL_DENIED_FAULT;
+    else if(s_vehicle.lock_mask || BspInput_StopPressed() ||
+            (s_vehicle.mode!=VEHICLE_MODE_STANDBY && s_vehicle.mode!=VEHICLE_MODE_REMOTE &&
+             !(mode==VEHICLE_MODE_CAL && s_vehicle.mode==VEHICLE_MODE_MAINT)))
+        result=CONTROL_DENIED_MODE;
+    else if(!Parked()) result=CONTROL_DENIED_CENTER;
+    else { StopOutputs(); s_vehicle.mode=mode; }
+    __set_PRIMASK(irq);
+    return result;
+}
+static void EndLocal(VehicleMode_t mode)
+{
+    uint32_t irq=__get_PRIMASK(); __disable_irq();
+    /* A concurrent physical stop or fault owns its own latch. */
+    if(s_vehicle.mode==mode) {
+        StopOutputs();
+        s_vehicle.mode=VEHICLE_MODE_STANDBY;
+    }
+    __set_PRIMASK(irq);
+}
 ControlResult_t VehicleControl_BeginMaintenance(void)
 {
-    if(FaultManager_InhibitMask()) return CONTROL_DENIED_FAULT;
-    if(s_vehicle.lock_mask || s_vehicle.mode!=VEHICLE_MODE_STANDBY) return CONTROL_DENIED_MODE;
-    if(!OutputsZero() || !VehicleControl_IsCentered()) return CONTROL_DENIED_CENTER;
-    Revoke(); s_vehicle.mode=VEHICLE_MODE_MAINT; return CONTROL_OK;
+    return BeginLocal(VEHICLE_MODE_MAINT);
 }
 void VehicleControl_EndMaintenance(void)
 {
-    if(s_vehicle.mode==VEHICLE_MODE_MAINT) VehicleControl_RequestDisarm();
+    EndLocal(VEHICLE_MODE_MAINT);
 }
 ControlResult_t VehicleControl_BeginCalibration(void)
 {
 #if !APP_ENABLE_CALIBRATION_WIZARD
     return CONTROL_UNSUPPORTED;
 #else
-    if(FaultManager_InhibitMask()) return CONTROL_DENIED_FAULT;
-    if(s_vehicle.lock_mask || (s_vehicle.mode!=VEHICLE_MODE_STANDBY && s_vehicle.mode!=VEHICLE_MODE_MAINT))
-        return CONTROL_DENIED_MODE;
-    if(!OutputsZero() || !VehicleControl_IsCentered()) return CONTROL_DENIED_CENTER;
-    Revoke(); s_vehicle.mode=VEHICLE_MODE_CAL;
-    return CONTROL_OK;
+    return BeginLocal(VEHICLE_MODE_CAL);
 #endif
 }
 ControlResult_t VehicleControl_CalibrationPulse(uint8_t motor,int16_t duty)
@@ -296,14 +265,15 @@ void VehicleControl_EndPulse(void)
 }
 void VehicleControl_EndCalibration(uint8_t aborted)
 {
-    VehicleControl_RequestStop(aborted?VEHICLE_STOP_CAL_ABORT:VEHICLE_STOP_CAL_EXIT);
+    (void)aborted;
+    EndLocal(VEHICLE_MODE_CAL);
 }
 uint8_t VehicleControl_PulseActive(void) { return s_pulse_active; }
 uint8_t VehicleControl_OutputAllowed(uint8_t motor)
 {
     if(motor>1 || BspInput_StopPressed() || s_vehicle.lock_mask || FaultManager_InhibitMask()) return 0;
     if(s_vehicle.mode==VEHICLE_MODE_REMOTE)
-        return s_vehicle.session!=0 && DriveConfigurationAllowed() &&
+        return Parameters_Validate(Parameters_Get()) && Parameters_Get()->remote_limit &&
                HAL_GetTick()-s_last_drive_ms<APP_VEHICLE_REMOTE_TIMEOUT_MS;
     return s_vehicle.mode==VEHICLE_MODE_CAL && s_pulse_active && motor==s_pulse_motor &&
            HAL_GetTick()-s_pulse_started<CAL_PULSE_MS;
@@ -333,10 +303,5 @@ uint8_t VehicleControl_IsRemoteLinkOk(void)
     return s_vehicle.mode==VEHICLE_MODE_REMOTE && !s_vehicle.lock_mask &&
            HAL_GetTick()-s_last_drive_ms<APP_VEHICLE_REMOTE_TIMEOUT_MS;
 }
-uint8_t VehicleControl_IsEmergencyStopped(void) { return s_vehicle.lock_mask!=0; }
-void VehicleControl_Stop(void) { VehicleControl_RequestDisarm(); }
-void VehicleControl_EmergencyStop(void) { VehicleControl_RequestStop(VEHICLE_STOP_REMOTE); }
-void VehicleControl_ClearEmergencyStop(void) { (void)VehicleControl_RequestUnlock(); }
-void VehicleControl_EnterLocal(void) { VehicleControl_RequestDisarm(); }
-uint8_t VehicleControl_InDirectionSetup(void) { return s_vehicle.mode==VEHICLE_MODE_CAL; }
-uint8_t VehicleControl_WaitingForNeutral(void) { return s_vehicle.mode==VEHICLE_MODE_ARM_WAIT; }
+uint8_t VehicleControl_IsEmergencyStopped(void) { return s_vehicle.estop_latched; }
+uint8_t VehicleControl_WaitingForNeutral(void) { return s_vehicle.mode==VEHICLE_MODE_STANDBY; }

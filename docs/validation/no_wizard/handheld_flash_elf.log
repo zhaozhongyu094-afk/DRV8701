@@ -1,0 +1,5 @@
+PASS preset axes, interrupted first save, two calibrated HSP2 records and clean no-op save
+PASS 25 cold boots after erase and each halfword, new calibration only after commit
+PASS 28 HAL failures including partial erase/commit, original page intact, retry saves RAM edits
+PASS CRC, data, commit and axis validation, previous calibration or uncalibrated presets
+PASS modal result agrees with reboot, including silent halfword loss and late commit timeout

@@ -1,7 +1,14 @@
 #ifndef __NRF24L01_H
 #define __NRF24L01_H
 
+#include <stdint.h>
 #include "NRF24L01_Define.h"
+
+typedef struct {
+    uint32_t acknowledged, max_rt, timeouts, spi_errors, recoveries;
+    uint8_t ready;
+} HandsetRadioStats;
+void NRF24L01_GetStats(HandsetRadioStats *out);
 
 /*外部可调用全局数组***********/
 

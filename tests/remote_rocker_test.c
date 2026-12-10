@@ -28,19 +28,20 @@ int main(void)
     HandsetParameters_Defaults(&config);tick=100;Rocker_Init();Rocker_Get(&s);
     assert(!s.valid && !s.raw_valid && hardware_calibrations==1);
     scan(2048,2048);Rocker_Get(&s);
-    assert(s.raw_valid && s.valid==!APP_REQUIRE_STICK_CALIBRATION && !s.throttle && !s.steering && !config.cal_valid);
-    if(APP_REQUIRE_STICK_CALIBRATION) config.cal_valid=1;
+    assert(s.raw_valid && s.valid && !s.throttle && !s.steering && !config.cal_valid);
     /* Actual DMA samples near both edges of the original neutral regions must
-     * not block ARM, or manufacture a saved calibration record. */
+     * not block driving, or manufacture a saved calibration record. */
     for(i=0;i<3;i++) scan(1851,1951);
     Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
     for(i=0;i<3;i++) scan(2150,2150);
     Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
     for(i=0;i<3;i++) scan(1900,2000);
     Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
-    assert(config.cal_valid==APP_REQUIRE_STICK_CALIBRATION);
+    assert(!config.cal_valid);
     for(i=0;i<3;i++) scan(2048,4095);
     Rocker_Get(&s);assert(s.valid && s.throttle==1000 && !s.steering);
+    scan(4096,2000);Rocker_Get(&s);assert(!s.valid && !s.raw_valid && !s.throttle);
+    scan(2000,2050);Rocker_Get(&s);assert(s.valid && !s.throttle);
     /* Loaded configuration is used as-is; no preset override occurs here. */
     config.center[1]=1800;config.max[1]=3600;config.min[1]=100;config.throttle_sign=-1;
     for(i=0;i<3;i++) scan(2048,3600);
@@ -52,6 +53,6 @@ int main(void)
     start_result=HAL_ERROR;tick+=10;Rocker_Task();Rocker_Get(&s);assert(!s.valid);
     calibration_result=HAL_ERROR;start_result=HAL_OK;old=starts;Rocker_Init();tick+=100;Rocker_Task();
     Rocker_Get(&s);assert(!s.valid && starts==old && hardware_calibrations==2);
-    puts("PASS actual Rocker DMA: honest calibration flag, preset/strict profile, saved mapping, valid configuration, sample age, ADC errors and hardware calibration");
+    puts("PASS actual Rocker DMA: honest calibration flag, preset, saved mapping, valid configuration, sample age, ADC errors and hardware calibration");
     return 0;
 }

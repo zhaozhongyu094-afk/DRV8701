@@ -1,10 +1,11 @@
-Testing UI profile: strict
-PASS panel navigation/draft/apply/cancel, stale event rejection, profile entry points, maintenance and STOP
+Testing UI profile: configured
+PASS panel navigation, local drafts, fresh presses, stopped setup, offline calibration and independent stop latches
 PASS all native 128x64 firmware frames fit without clipped text
+PASS independent RF/control ages, reboot and watchdog diagnostics, local settings, save and explicit STOP recovery
 PASS frozen frame, true pixel y, one 32-byte bounded transfer and I2C failure invalidation
-Testing UI profile: simple
-PASS panel navigation/draft/apply/cancel, stale event rejection, profile entry points, maintenance and STOP
+Testing UI profile: no_wizard
+PASS panel navigation, local drafts, fresh presses, stopped setup, offline calibration and independent stop latches
 PASS all native 128x64 firmware frames fit without clipped text
-PASS SIMPLE profile: QUICK status, no wizard, invalid RPM, ordinary settings and explicit locked-menu unlock
+PASS independent RF/control ages, reboot and watchdog diagnostics, local settings, save and explicit STOP recovery
 PASS frozen frame, true pixel y, one 32-byte bounded transfer and I2C failure invalidation
-Native 128x64 PNG snapshots: /workspace/scratch/dcbb58d743ea/DRV8701/build/ui_snapshots
+Native 128x64 PNG snapshots: build/ui_snapshots
