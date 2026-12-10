@@ -30,6 +30,15 @@ int main(void)
     scan(2048,2048);Rocker_Get(&s);
     assert(s.raw_valid && s.valid==!APP_REQUIRE_STICK_CALIBRATION && !s.throttle && !s.steering && !config.cal_valid);
     if(APP_REQUIRE_STICK_CALIBRATION) config.cal_valid=1;
+    /* Actual DMA samples near both edges of the original neutral regions must
+     * not block ARM, or manufacture a saved calibration record. */
+    for(i=0;i<3;i++) scan(1851,1951);
+    Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
+    for(i=0;i<3;i++) scan(2150,2150);
+    Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
+    for(i=0;i<3;i++) scan(1900,2000);
+    Rocker_Get(&s);assert(s.valid && !s.throttle && !s.steering);
+    assert(config.cal_valid==APP_REQUIRE_STICK_CALIBRATION);
     for(i=0;i<3;i++) scan(2048,4095);
     Rocker_Get(&s);assert(s.valid && s.throttle==1000 && !s.steering);
     /* Loaded configuration is used as-is; no preset override occurs here. */

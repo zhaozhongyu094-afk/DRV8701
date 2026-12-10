@@ -21,3 +21,6 @@ with tempfile.TemporaryDirectory() as tmp:
     run('remote_menu_strict',0,['tests/remote_menu_test.c',*protocol_math])
     run('remote_menu_simple',1,['tests/remote_simple_test.c',*protocol_math])
     run('remote_keys',0,['tests/remote_keys_test.c','Handheld_F103/Core/Src/Key.c'])
+    for profile in (0,1):
+        run(f'remote_dashboard_{profile}',profile,['tests/remote_dashboard_test.c',
+            'Handheld_F103/Core/Src/Dashboard.c','Handheld_F103/Core/Src/OLED_Data.c'])

@@ -172,6 +172,64 @@ class Board:
         self.run(50);return ''.join(self.serial)
 
 
+def test_initial_discovery_and_arm_retry(path):
+    b=Board(path);b.commission()
+    # A local ARM may precede the first handset. Discovery must cancel that
+    # unbound wait, not report the initial peer as a lost/replaced connection.
+    assert b.call('VehicleControl_RequestArm')==1
+    local_session=b.status().session
+    b.send(1,1,struct.pack('<I',15),receiver=0)
+    s=b.status()
+    assert s.mode==1 and not s.locks and not s.session and b.zero(), \
+        ('initial HELLO must return unbound ARM_WAIT to STANDBY',s.mode,s.locks,s.session)
+    assert b.tx[-1][2]==0x80
+    # Retries use the original request sequence and cached result. They must
+    # neither allocate a new session nor extend the original ARM_WAIT deadline.
+    b.send(0x11,1);session=b.status().session;started=b.time
+    assert b.status().mode==2 and session and session!=local_session
+    b.run(2000);b.send(0x11,1)
+    assert b.status().mode==2 and b.status().session==session and b.zero()
+    result=b.tx[-1]
+    assert result[2]==0x84 and result[20:22]==b'\x11\x01'
+    assert struct.unpack_from('<I',result,22)[0]==1
+    assert struct.unpack_from('<I',result,16)[0]==session
+    b.run(3000-(b.time-started))
+    assert b.status().mode==1 and not b.status().session and not b.status().locks and b.zero()
+    # A subsequent fresh request still completes the ordinary neutral handshake.
+    b.send(0x11,2);new_session=b.status().session
+    assert new_session and new_session!=session
+    for seq in range(1,15):
+        b.send(0x10,seq,struct.pack('<hhH',0,0,0),session=new_session,flags=1);b.run(15)
+    assert b.status().mode==3 and b.zero()
+    b.send(0x11,2)
+    assert b.status().mode==3 and b.status().session==new_session and b.zero()
+    print('PASS ARM ELF: initial discovery cancels only unbound local ARM; same-sequence retries preserve session and deadline')
+
+def test_peer_change_and_stop_priority(path):
+    for remote in (False,True):
+        b=Board(path);b.commission()
+        if remote:
+            b.arm()
+        else:
+            b.send(1,1,struct.pack('<I',15),receiver=0);b.send(0x11,1)
+            assert b.status().mode==2
+        b.send(1,1,struct.pack('<I',15),receiver=0,boot=124)
+        assert b.status().mode==6 and b.status().locks&8 and not b.status().session and b.zero()
+    # The FIFO is drained before requests run: STOP dominates both a retry and
+    # a new ARM, regardless of their arrival order in that hardware batch.
+    for order in ((1,0x13,2),(2,0x13,1)):
+        b=Board(path);b.commission()
+        b.send(1,1,struct.pack('<I',15),receiver=0);b.send(0x11,1)
+        assert b.status().mode==2
+        b.rf.extend(b.packet(0x13,5,b'\x01') if item==0x13 else b.packet(0x11,item)
+                    for item in order)
+        b.run(10)
+        assert b.status().mode==6 and b.status().locks&2 and not b.status().session and b.zero()
+        result=b.tx[-1]
+        assert result[2]==0x84 and result[20:22]==b'\x13\x00'
+        assert struct.unpack_from('<I',result,22)[0]==5
+    print('PASS ARM ELF: established-peer changes still lock; queued STOP outranks repeated and new ARM requests')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('elf',nargs='?',type=Path,default=ROOT/'build/car/DRV8701_F103.elf')
@@ -212,6 +270,8 @@ def main():
     b.send(0x10,99,struct.pack('<hhH',800,200,0),session=session,flags=1)
     assert b.zero()
     print('PASS ARM ELF: protocol STOP latches output zero; subsequent DRIVE cannot regain authority')
+    test_initial_discovery_and_arm_retry(path)
+    test_peer_change_and_stop_priority(path)
     print('All linked firmware integration checks passed (virtual peripherals; hardware acceptance still required).')
 
 if __name__=='__main__':main()

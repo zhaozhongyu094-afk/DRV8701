@@ -3,8 +3,9 @@
 
 /* Shared by BOTH firmware projects. Rebuild and flash both ends after edits.
  * 1: quick start, use saved/default mappings, no commissioning wizard,
- *    one automatic ARM attempt per handset start (also software/watchdog
- *    resets), after discovery and fresh neutral input.
+ *    one automatic ARM transaction per handset start (also software/watchdog
+ *    resets), after discovery and fresh neutral input. Packet retries keep the
+ *    same transaction; they do not grant another automatic-start opportunity.
  * 0: commissioning profile, require wheel/stick calibration and manual ARM.
  * This switch never disables STOP, command expiry, driver faults or watchdogs.
  */

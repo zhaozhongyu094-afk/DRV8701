@@ -34,7 +34,10 @@ static void confirm_stop_and_unlock(void)
 static void initial_gates(void)
 {
     setup();input.throttle=300;run(25);assert(!txn.type && auto_arm_pending && state==H_STANDBY);
-    assert(!SafeSettings());Keys(KEY_CHORD);assert(!screen);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);assert(!strcmp(message,"CENTER STICKS"));
+    assert(SafeSettings());Keys(KEY_CHORD);assert(screen==1 && !auto_arm_pending);
+    Keys(KEY_CHORD);assert(!screen);input.throttle=0;run(25);assert(!txn.type);
+    setup();input.throttle=300;run(25);assert(!txn.type && auto_arm_pending);
     input.throttle=0;run(25);assert(txn.type==CP_ARM);
     setup();input.valid=input.raw_valid=0;run(25);assert(!txn.type && auto_arm_pending);
     assert(strcmp(message,"CAL REQUIRED"));
@@ -57,15 +60,20 @@ static void no_automatic_restart(void)
     assert(state==H_STANDBY && !auto_arm_pending && !txn.type && sent[2]!=CP_ARM);
     setup();run(25);result(CP_ARM,txn.seq,CP_DENIED_CONFIG);
     state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type && !auto_arm_pending);
-    setup();run(25);run(1001);assert(state==H_STOP_PENDING && !auto_arm_pending);
+    setup();run(25);
+    {unsigned i;for(i=0;i<124;i++)run(25);}
+    assert(!txn.type && !active_session && !auto_arm_pending && !tx_count[CP_STOP]);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type && !auto_arm_pending);
 }
 static void discovery_and_settings(void)
 {
-    CpFrame f;HandsetView v;uint8_t i;
-    /* Initial absence is allowed; loss after a STATE has been seen is not. */
+    CpFrame f;HandsetView v;uint8_t i;uint16_t original_deadband;
+    /* Before the first ARM, discovery gaps preserve the unused opportunity;
+     * once a request starts, no timeout/STOP may create another opportunity. */
     tick=100;Handset_Init();run(25);assert(auto_arm_pending && !txn.type && sent[2]==CP_HELLO);
-    setup();input.throttle=300;run(CP_STATE_AGE_MS+1);assert(!auto_arm_pending);
-    input.throttle=0;state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(!txn.type);
+    setup();input.throttle=300;run(CP_STATE_AGE_MS+1);
+    assert(auto_arm_pending && state==H_WAIT && !txn.type && !tx_count[CP_ARM] && !tx_count[CP_DRIVE]);
+    input.throttle=0;state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);assert(txn.type==CP_ARM && !auto_arm_pending);
     setup();Cp_Init(&f,CP_HELLO_RSP,3003,1001,1,0);
     Cp_Put32(f.payload,CP_CAPABILITIES);Cp_Put16(f.payload+4,500);incoming_frame(&f);
     assert(!auto_arm_pending && car.boot==3003);
@@ -73,8 +81,8 @@ static void discovery_and_settings(void)
     setup();Keys(KEY_CHORD);assert(screen==1 && !auto_arm_pending && SettingsCount()==6);
     for(i=0;i<SettingsCount();i++) assert(settings_items[i]!=0);
     memset(&v,0,sizeof(v));Modal(&v);assert(!strcmp(v.lines[0],">DEAD ZONE"));
-    Keys(KEY_K1_HOLD);assert(screen==2 && edit==1);
-    Keys(KEY_K2_CLICK);Keys(KEY_K1_HOLD);assert(!config.cal_valid && config.deadband[0]==50);
+    original_deadband=config.deadband[0];Keys(KEY_K1_HOLD);assert(screen==2 && edit==1);
+    Keys(KEY_K2_CLICK);Keys(KEY_K1_HOLD);assert(!config.cal_valid && config.deadband[0]==original_deadband+10);
     Keys(KEY_CHORD);run(25);assert(!screen && !txn.type && !auto_arm_pending);
 }
 int main(void)

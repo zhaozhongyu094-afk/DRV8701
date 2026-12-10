@@ -7,4 +7,12 @@ PASS paired ARM ELFs: deflected power-up cannot ARM; returning to neutral permit
 PASS paired ARM ELFs: missing initial ADC samples cannot trigger automatic ARM
 PASS paired ARM ELFs: STOP held through initial connection prevents automatic ARM
 PASS paired ARM ELFs: manual DISARM stays disarmed; explicit K1 can re-arm later
+PASS paired ARM ELFs: first ARM uplink loss retries the same transaction and reaches REMOTE without STOP/lock
+PASS paired ARM ELFs: lost ARM RESULT recovers through fresh ARM_WAIT STATE with the original session
+PASS paired ARM ELFs: first ARM_WAIT STATE loss recovers on the next fresh state
+PASS paired ARM ELFs: delayed ARM_WAIT STATE can arrive after a newer state without rolling back authorization
+PASS paired ARM ELFs: duplicate ARM transactions in ARM_WAIT and REMOTE neither issue a new session nor restart motion
+PASS paired ARM ELFs: long-K2 STOP preempts ARM retries and retries its own lost uplink until confirmed
+PASS paired ARM ELFs: initial HELLO after local zero-output ARM returns to standby and obtains a new session without LINK lock
+PASS paired ARM ELFs: STATE-only dropout before any ARM preserves the unused initial startup opportunity
 All paired virtual-link checks passed; real RF/ADC/electrical timing remain bench tests.

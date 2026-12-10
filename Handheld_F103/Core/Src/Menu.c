@@ -10,6 +10,10 @@
 #include <string.h>
 #include <stdio.h>
 
+#define REQUEST_RETRY_MS 100U
+#define REQUEST_TIMEOUT_MS 1000U
+#define ARM_REQUEST_TIMEOUT_MS 3000U
+
 static CarReadings car;
 static uint32_t boot,txseq[22],rxseq[6];
 static uint8_t rxseen,state,page,screen,selection,edit,cal_step,lcd_row;
@@ -18,6 +22,8 @@ static uint16_t tx_rate,draft_limit;
 static uint32_t last_tx,last_draw,rate_tick,active_session,armed_sample;
 static uint8_t arm_requested,stop_confirmed,stop_result;
 static uint8_t auto_arm_pending;
+static uint8_t arm_expired;
+static const char *arm_notice;
 static uint32_t stop_started;
 static const char *message="WAIT CAR";
 static StickSample stick;
@@ -68,8 +74,7 @@ static uint8_t SafeSettings(void)
 {
     return Fresh(0,CP_STATE_AGE_MS) && car.mode==CP_STANDBY && !car.locks && !car.fault &&
       (car.status&CP_STATUS_OUTPUT_ZERO) && !active_session && !txn.type &&
-      state!=H_STOP_PENDING && ((screen==3U && stick.raw_valid) || Centered() ||
-      (APP_REQUIRE_STICK_CALIBRATION && !HandsetParameters_Get()->cal_valid && stick.raw_valid));
+      state!=H_STOP_PENDING;
 }
 static void StartRequest(uint8_t type,uint16_t value)
 {
@@ -78,16 +83,43 @@ static void StartRequest(uint8_t type,uint16_t value)
     if(type==CP_ARM || type==CP_STOP || type==CP_DISARM) auto_arm_pending=0;
     if(type==CP_ARM && !watchdog_ready) {message="WATCHDOG ERROR";return;}
     if(type!=CP_STOP && type!=CP_DISARM && txn.type) return;
+    if(type==CP_ARM) {arm_expired=0;arm_notice=0;}
+    else if(type==CP_STOP || type==CP_DISARM) arm_notice=0;
     memset(&txn,0,sizeof(txn));txn.type=type;txn.seq=++txseq[type];txn.started=HAL_GetTick();
-    txn.last_sent=txn.started-100U;txn.value=value;txn.revision=car.revision;txn.session=active_session?active_session:car.session;
+    txn.last_sent=txn.started-REQUEST_RETRY_MS;txn.value=value;txn.revision=car.revision;txn.session=active_session?active_session:car.session;
     if(type==CP_STOP) {state=H_STOP_PENDING;stop_started=txn.started;stop_result=stop_confirmed=0;active_session=0;arm_requested=0;screen=0;message="STOP PENDING";}
     else if(type==CP_DISARM) {state=H_DISARM_PENDING;active_session=0;arm_requested=0;message="DISARM WAIT";}
     else if(type==CP_ARM) {arm_requested=1;state=H_ARM_WAIT;message="ARM WAIT";}
     else message="WAIT CAR";
 }
+static void RetireArmRequest(const char *notice)
+{
+    if(txn.type!=CP_ARM) return;
+    txn.type=0;arm_requested=0;arm_expired=1;arm_notice=notice;
+}
+static void ExpireArmRequest(uint32_t now)
+{
+    if(txn.type!=CP_ARM || now-txn.started<ARM_REQUEST_TIMEOUT_MS) return;
+    if(active_session) {StartRequest(CP_STOP,0);return;}
+    /* No candidate session means this attempt has never sent DRIVE. The car
+     * can only be stationary in ARM_WAIT and will expire its own candidate.
+     * Do not turn a lost startup packet into a latched remote STOP. */
+    RetireArmRequest("ARM TIMEOUT");
+    state=Fresh(0,CP_STATE_AGE_MS) && car.mode==CP_STANDBY && !car.locks && !car.fault?H_STANDBY:H_WAIT;
+    message=arm_notice;
+}
+static const char *ArmRejection(uint8_t result,uint16_t actual_limit)
+{
+    if(result==CP_DENIED_FAULT) return "CAR FAULT";
+    if(result==CP_DENIED_CENTER) return "CHECK CENTER / ZERO";
+    if(result==CP_DENIED_MODE) return "CAR STATE / LOCK";
+    if(result==CP_DENIED_CONFIG) return actual_limit?"ARM CONFIG ERROR":"LIMIT ZERO";
+    return "ARM REJECTED";
+}
 static void InvalidatePeer(void)
 {
     if(car.boot) auto_arm_pending=0; /* first discovery is the only exception */
+    arm_expired=0;arm_notice=0;
     active_session=0;arm_requested=0;car.seen=0;rxseen=0;memset(rxseq,0,sizeof(rxseq));
     screen=edit=cal_step=0;
     if(state==H_STOP_PENDING) StartRequest(CP_STOP,0);
@@ -101,17 +133,30 @@ static void OnState(const CpFrame *f,uint32_t now)
     car.session=f->session;car.received[0]=now;car.seen|=1;
     if(old_session!=car.session) car.seen&=1U; /* wheel/power snapshots belong to old authorization */
     if(state==H_STOP_PENDING) return;
-    if(car.locks || car.fault || car.mode==CP_LOCKED) {auto_arm_pending=0;state=H_LOCKED;active_session=0;arm_requested=0;screen=0;message=stop_confirmed?"STOP CONFIRMED":"CHECK CAR";return;}
+    if(car.locks || car.fault || car.mode==CP_LOCKED) {
+        RetireArmRequest(car.fault?"CAR FAULT":"CAR LOCKED");
+        auto_arm_pending=0;state=H_LOCKED;active_session=0;arm_requested=0;screen=0;message=stop_confirmed?"STOP CONFIRMED":"CHECK CAR";return;
+    }
     if(car.mode==CP_MAINT || car.mode==CP_CAL || car.mode==CP_BOOT) {
+        RetireArmRequest(car.mode==CP_BOOT?"WAIT CAR":"CAR MAINT");
         if(car.mode!=CP_BOOT) auto_arm_pending=0;
         state=H_WAIT;active_session=0;arm_requested=0;screen=0;message="CAR MAINT";return;
     }
     if(car.mode==CP_STANDBY) {
+        if(old_mode==CP_ARM_WAIT && old_session && state==H_ARM_WAIT && txn.type!=CP_ARM) {
+            arm_expired=1;arm_notice="ARM EXPIRED";
+        }
         active_session=0;
         if(txn.type!=CP_ARM) arm_requested=0;
         if(!screen && state!=H_DISARM_PENDING && txn.type!=CP_ARM) state=H_STANDBY;
-        if(!txn.type && !screen) message=!watchdog_ready?"WATCHDOG ERROR":stick.valid?"NOT ARMED":InputProblem();
+        if(!txn.type && !screen) message=!watchdog_ready?"WATCHDOG ERROR":arm_notice?arm_notice:
+          !stick.valid?InputProblem():!Centered()?"CENTER STICKS":"NOT ARMED";
         return;
+    }
+    if(car.mode==CP_ARM_WAIT && arm_expired && !arm_requested) {
+        /* A delayed STATE from a retired radio request is not a new local
+         * authorization. Only a new explicit request may clear this guard. */
+        state=H_WAIT;active_session=0;message=arm_notice?arm_notice:"ARM EXPIRED";return;
     }
     if(car.mode==CP_ARM_WAIT && car.session && !screen && stick.valid && watchdog_ready && state!=H_DISARM_PENDING) {
         auto_arm_pending=0; /* a local car ARM also consumes the startup chance */
@@ -135,6 +180,8 @@ static void OnState(const CpFrame *f,uint32_t now)
 static void Receive(uint32_t now)
 {
     uint8_t budget=3,i;CpFrame f;
+    /* Retire before parsing so a reply at/after the deadline cannot revive it. */
+    ExpireArmRequest(now);
     while(budget-- && NRF24L01_Receive()==1U) {
         if(!Cp_Decode(&f,NRF24L01_RxPacket,CP_SIZE) || f.receiver_boot!=boot || f.type<CP_HELLO_RSP) continue;
         if(f.type==CP_HELLO_RSP) {
@@ -158,7 +205,12 @@ static void Receive(uint32_t now)
             if(txn.type==CP_STOP) {stop_result=txn.result==CP_OK;}
             else if(txn.type==CP_DISARM) {if(txn.result!=CP_OK) {txn.type=0;StartRequest(CP_STOP,0);}}
             else if(txn.type==CP_ARM) {
-                if(txn.result!=CP_PENDING && txn.result!=CP_OK) {txn.type=0;state=H_STANDBY;arm_requested=0;message="ARM REJECTED";}
+                if(txn.result!=CP_PENDING && txn.result!=CP_OK) {
+                    RetireArmRequest(ArmRejection(txn.result,Cp_Get16(f.payload+10)));
+                    if(Fresh(0,CP_STATE_AGE_MS) && (car.locks || car.fault || car.mode==CP_LOCKED)) state=H_LOCKED;
+                    else state=Fresh(0,CP_STATE_AGE_MS) && car.mode==CP_STANDBY?H_STANDBY:H_WAIT;
+                    message=arm_notice;
+                }
             } else {
                 message=txn.result==CP_OK?(txn.type==CP_LIMIT_SAVE?"SAVED ON CAR":"APPLIED / UNSAVED"):
                   txn.result==CP_REV_CONFLICT?"CHANGED / RELOAD":txn.result==CP_SAVE_ERROR?"SAVE ERROR":"CAR REJECTED";
@@ -224,7 +276,7 @@ static void Keys(uint8_t ev)
     if(ev&(KEY_STOP|KEY_OVERFLOW)) {StartRequest(CP_STOP,0);return;}
     if(ev&KEY_CHORD) {
         if(!safe) return;
-        auto_arm_pending=0;
+        auto_arm_pending=0;arm_notice=0;
         if(screen) {screen=0;state=H_STANDBY;edit=cal_step=0;message="NOT ARMED";}
         else {screen=1;selection=0;state=H_SETTINGS;message="SAFE SETTINGS";}
         return;
@@ -286,10 +338,13 @@ static void Send(uint32_t now)
     last_tx=now;
     if(!car.boot) {Cp_Init(&f,CP_HELLO,boot,0,++txseq[CP_HELLO],0);Cp_Put32(f.payload,CP_CAPABILITIES);}
     else {
-        if(txn.type && !txn.done && now-txn.last_sent>=100U && txn.attempts<(txn.type==CP_ARM?1:10)) type=txn.type;
+        /* ARM retries are the same transaction, not new authorization attempts.
+         * RESULT/PENDING alone is insufficient; a STATE must supply a session.
+         * InvalidatePeer cancels the transaction before replacing car.boot. */
+        if(txn.type && (txn.type==CP_ARM || !txn.done) && now-txn.last_sent>=REQUEST_RETRY_MS &&
+           txn.attempts<(txn.type==CP_ARM?30U:10U)) type=txn.type;
         if(type) {
             Cp_Init(&f,type,boot,car.boot,txn.seq,type==CP_DISARM?txn.session:0);
-            txn.last_sent=now;txn.attempts++;
             if(type==CP_LIMIT_SET) {Cp_Put16(f.payload,txn.value);Cp_Put32(f.payload+2,txn.revision);}
             if(type==CP_LIMIT_SAVE) Cp_Put32(f.payload,txn.revision);
             if(type==CP_STOP) f.payload[0]=1;
@@ -300,11 +355,14 @@ static void Send(uint32_t now)
         } else {
             /* Re-discover rebooted car periodically; HELLO never renews driving. */
             if((poll_group++&7U)==7U) {Cp_Init(&f,CP_HELLO,boot,0,++txseq[CP_HELLO],0);Cp_Put32(f.payload,CP_CAPABILITIES);}
-            else {Cp_Init(&f,CP_POLL,boot,car.boot,++txseq[CP_POLL],0);f.payload[0]=(poll_group&1U)?0:((poll_group&2U)?1:2);}
+            else {Cp_Init(&f,CP_POLL,boot,car.boot,++txseq[CP_POLL],0);f.payload[0]=txn.type==CP_ARM?0:(poll_group&1U)?0:((poll_group&2U)?1:2);}
         }
     }
     Cp_Encode(NRF24L01_TxPacket,&f);
-    if(NRF24L01_Send()) tx_window_count++;
+    if(NRF24L01_Send()) {
+        tx_window_count++;
+        if(type) {txn.last_sent=now;txn.attempts++;}
+    }
 }
 static void Modal(HandsetView *v)
 {
@@ -338,6 +396,7 @@ void Handset_Init(void)
     HandsetParameters_Init();Rocker_Init();boot=BootSession_Next(0x484E4432UL);
     state=H_WAIT;page=screen=selection=edit=cal_step=rxseen=0;active_session=0;lcd_row=8;
     arm_requested=stop_confirmed=stop_result=0;auto_arm_pending=APP_AUTO_ARM_ON_POWERUP;
+    arm_expired=0;arm_notice=0;
     last_tx=HAL_GetTick()-25U;last_draw=HAL_GetTick()-100U;rate_tick=HAL_GetTick();
     NRF24L01_FlushRx();NRF24L01_FlushTx();
     WatchdogInit();
@@ -348,7 +407,7 @@ void Handset_Task(void)
     r=NRF24L01_ServiceTx();
     if(r) {if(ack_count==100) ack_sum-=ack_window[ack_index];else ack_count++;ack_window[ack_index]=(r==1);ack_sum+=ack_window[ack_index];ack_index=(ack_index+1U)%100U;}
     Rocker_Task();Rocker_Get(&stick);Receive(now);
-    if(now-last_task>100U && (state==H_ARMED || state==H_ARM_WAIT)) StartRequest(CP_STOP,0);
+    if(now-last_task>100U && (state==H_ARMED || (state==H_ARM_WAIT && active_session))) StartRequest(CP_STOP,0);
     if((state==H_ARMED || (state==H_ARM_WAIT && active_session)) && (!stick.valid || !Fresh(0,CP_STATE_AGE_MS))) StartRequest(CP_STOP,0);
     if(state==H_STOP_PENDING) {
         if(stop_result && Fresh(0,CP_STATE_AGE_MS) && Fresh(1,CP_WHEELS_AGE_MS) &&
@@ -358,16 +417,17 @@ void Handset_Task(void)
         } else if(now-stop_started>=1000U) message="STOP UNCONFIRMED";
     } else if(state==H_DISARM_PENDING && txn.done && txn.result==CP_OK && Fresh(0,CP_STATE_AGE_MS) && car.mode==CP_STANDBY && (car.status&CP_STATUS_OUTPUT_ZERO)) {
         state=H_STANDBY;txn.type=0;message="DISARMED";
-    } else if(txn.type && now-txn.started>1000U) {
-        if(txn.type==CP_ARM || txn.type==CP_DISARM) {txn.type=0;StartRequest(CP_STOP,0);}
+    } else if(txn.type && txn.type!=CP_ARM && now-txn.started>=REQUEST_TIMEOUT_MS) {
+        if(txn.type==CP_DISARM) {txn.type=0;StartRequest(CP_STOP,0);}
         else {txn.type=0;message="UNKNOWN / CHECK CAR";screen=4;}
     }
     if(screen && (!Fresh(0,CP_STATE_AGE_MS) || car.mode!=CP_STANDBY || car.locks || car.fault || !(car.status&CP_STATUS_OUTPUT_ZERO))) {
         screen=0;active_session=0;state=H_WAIT;message="SETTINGS CANCELLED";
     }
     if(!Fresh(0,CP_STATE_AGE_MS) && state!=H_STOP_PENDING && state!=H_DISARM_PENDING) {
-        if(car.seen&1U) auto_arm_pending=0;
-        state=H_WAIT;active_session=0;message="STATE STALE";
+        /* An unused initial opportunity survives a brief discovery gap.
+         * Any ARM/STOP/DISARM attempt already consumed it; never restore it. */
+        state=H_WAIT;active_session=0;message=arm_notice?arm_notice:"STATE STALE";
     }
     if(!watchdog_ready && state!=H_STOP_PENDING) {auto_arm_pending=0;state=H_LOCKED;active_session=0;message="WATCHDOG ERROR";}
     Key_SetChordAllowed(SafeSettings());ev=Key_GetEvents();Keys(ev);

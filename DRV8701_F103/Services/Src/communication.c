@@ -183,7 +183,13 @@ static void ProcessFrame(const CpFrame *f)
         if(f->receiver_boot && f->receiver_boot!=s_boot) return;
         if(s_peer!=f->sender_boot) {
             VehicleControl_GetStatus(&v);
-            if(v.mode==VEHICLE_MODE_REMOTE || v.mode==VEHICLE_MODE_ARM_WAIT) VehicleControl_RequestStop(VEHICLE_STOP_LINK);
+            /* A local ARM can precede the first discovery. Cancel that unbound,
+             * zero-output wait so the first peer can establish its own session.
+             * Replacing an established peer, or any REMOTE peer, still stops. */
+            if(!s_peer && v.mode==VEHICLE_MODE_ARM_WAIT && v.output_zero)
+                VehicleControl_RequestDisarm();
+            else if(v.mode==VEHICLE_MODE_REMOTE || v.mode==VEHICLE_MODE_ARM_WAIT)
+                VehicleControl_RequestStop(VEHICLE_STOP_LINK);
             s_peer=f->sender_boot;s_seen=0;memset(s_cache_valid,0,sizeof(s_cache_valid));Nrf24_FlushRx();
         }
         s_radio_seen=1;s_radio_tick=HAL_GetTick();

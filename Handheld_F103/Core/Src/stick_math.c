@@ -5,7 +5,7 @@ void HandsetParameters_Defaults(StickConfig *p)
     memset(p,0,sizeof(*p));
     p->min[0]=HANDSET_AXIS0_MIN_ADC;p->center[0]=HANDSET_AXIS0_CENTER_ADC;p->max[0]=HANDSET_AXIS0_MAX_ADC;
     p->min[1]=HANDSET_AXIS1_MIN_ADC;p->center[1]=HANDSET_AXIS1_CENTER_ADC;p->max[1]=HANDSET_AXIS1_MAX_ADC;
-    p->deadband[0]=p->deadband[1]=HANDSET_DEFAULT_DEADBAND;
+    p->deadband[0]=HANDSET_AXIS0_DEADBAND;p->deadband[1]=HANDSET_AXIS1_DEADBAND;
     p->throttle_axis=HANDSET_THROTTLE_AXIS;p->steer_axis=HANDSET_STEERING_AXIS;
     p->throttle_sign=HANDSET_THROTTLE_SIGN;p->steer_sign=HANDSET_STEERING_SIGN;
 }

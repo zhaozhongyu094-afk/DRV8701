@@ -9,6 +9,8 @@ TestIwdg test_iwdg;
 TestRcc test_rcc={RCC_CSR_LSIRDY};
 static uint32_t tick,reply_seq[6];
 static uint8_t event,held,sent[32],incoming[8][32],in_head,in_tail,got_tx;
+static uint8_t tx_outcome=1;
+static uint16_t tx_count[22];
 static StickConfig config;
 static StickSample input;
 uint8_t NRF24L01_TxPacket[32],NRF24L01_RxPacket[32];
@@ -24,9 +26,9 @@ uint8_t HandsetParameters_Dirty(void) {return 0;}
 void Rocker_Init(void) {memset(&input,0,sizeof(input));input.raw[0]=input.raw[1]=2048;input.valid=input.raw_valid=1;input.sequence=1;}
 void Rocker_Task(void) {}
 void Rocker_Get(StickSample *p) {*p=input;}
-uint8_t NRF24L01_ServiceTx(void) {if(got_tx) {got_tx=0;return 1;}return 0;}
+uint8_t NRF24L01_ServiceTx(void) {if(got_tx) {got_tx=0;return tx_outcome;}return 0;}
 uint8_t NRF24L01_Busy(void) {return 0;}
-uint8_t NRF24L01_Send(void) {memcpy(sent,NRF24L01_TxPacket,32);got_tx=1;return 1;}
+uint8_t NRF24L01_Send(void) {memcpy(sent,NRF24L01_TxPacket,32);if(sent[2]<22)tx_count[sent[2]]++;got_tx=1;return 1;}
 void NRF24L01_FlushRx(void) {in_head=in_tail=0;}
 void NRF24L01_FlushTx(void) {}
 uint8_t NRF24L01_Receive(void) {if(in_tail==in_head) return 0;memcpy(NRF24L01_RxPacket,incoming[in_tail++%8],32);return 1;}
@@ -47,11 +49,75 @@ static void result(uint8_t type,uint32_t sequence,uint8_t r)
 static void run(uint32_t ms) {tick+=ms;input.sequence++;Handset_Task();}
 static void setup(void)
 {
-    CpFrame f;tick=100;memset(reply_seq,0,sizeof(reply_seq));event=held=in_head=in_tail=0;Handset_Init();Rocker_Get(&stick);
+    CpFrame f;tick=100;memset(reply_seq,0,sizeof(reply_seq));memset(tx_count,0,sizeof(tx_count));
+    tx_outcome=1;event=held=in_head=in_tail=got_tx=0;Handset_Init();Rocker_Get(&stick);
     Cp_Init(&f,CP_HELLO_RSP,2002,1001,1,0);Cp_Put32(f.payload,CP_CAPABILITIES);Cp_Put16(f.payload+4,500);incoming_frame(&f);
     state_frame(CP_STANDBY,0,CP_STATUS_WHEEL_VERIFIED|CP_STATUS_OUTPUT_ZERO);assert(state==H_STANDBY);
 }
 #ifndef REMOTE_MENU_HARNESS_ONLY
+static void arm_transport_recovery(void)
+{
+    uint8_t original[32];uint32_t request;unsigned i;
+    setup();held=1;Keys(KEY_K1_HOLD);held=0;request=txn.seq;tx_outcome=2;
+    run(25);assert(sent[2]==CP_ARM);memcpy(original,sent,32);
+    /* Drop the first request and its ACK. Retry must retain every wire field. */
+    for(i=0;i<4;i++) run(25);
+    assert(tx_count[CP_ARM]==2 && !memcmp(sent,original,32) && txn.seq==request);
+    tx_outcome=1;
+    /* Losing RESULT is recoverable by the same cached transaction. */
+    for(i=0;i<4;i++) run(25);
+    assert(tx_count[CP_ARM]==3 && !memcmp(sent,original,32));
+    result(CP_ARM,request,CP_PENDING);
+    /* RESULT does not establish a session. A STATE delayed beyond 1 s must
+     * not convert a stationary startup into a latched STOP. */
+    for(i=0;i<44;i++) run(25);
+    assert(txn.type==CP_ARM && txn.seq==request && !active_session && !tx_count[CP_STOP]);
+    assert(tx_count[CP_ARM]>3);
+    state_frame(CP_ARM_WAIT,77,CP_STATUS_OUTPUT_ZERO);
+    assert(active_session==77 && state==H_ARM_WAIT && !txn.type);
+    request=tx_count[CP_ARM];run(25);
+    assert(sent[2]==CP_DRIVE && Cp_Get32(sent+16)==77 && tx_count[CP_ARM]==request);
+}
+static void arm_transport_expiry(void)
+{
+    uint32_t request;unsigned i;
+    setup();held=1;Keys(KEY_K1_HOLD);held=0;request=txn.seq;
+    for(i=0;i<124;i++) run(25);
+    assert(!txn.type && !active_session && !tx_count[CP_STOP] && !tx_count[CP_DRIVE]);
+    assert(tx_count[CP_ARM]<=30 && !strcmp(message,"ARM TIMEOUT"));
+    /* A late application result and candidate STATE may not resurrect the
+     * expired attempt, including after an intervening STANDBY snapshot. */
+    result(CP_ARM,request,CP_PENDING);
+    state_frame(CP_ARM_WAIT,77,CP_STATUS_OUTPUT_ZERO);run(25);
+    assert(!active_session && !txn.type && !tx_count[CP_DRIVE]);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(25);
+    assert(state==H_STANDBY && !strcmp(message,"ARM TIMEOUT"));
+    state_frame(CP_ARM_WAIT,77,CP_STATUS_OUTPUT_ZERO);run(25);
+    assert(!active_session && !tx_count[CP_DRIVE]);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);
+    held=1;Keys(KEY_K1_HOLD);held=0;assert(txn.type==CP_ARM && txn.seq!=request);
+    state_frame(CP_ARM_WAIT,88,CP_STATUS_OUTPUT_ZERO);run(25);
+    assert(active_session==88 && sent[2]==CP_DRIVE && Cp_Get32(sent+16)==88);
+}
+static void arm_terminal_and_peer_change(void)
+{
+    CpFrame f;uint32_t request;
+    setup();held=1;Keys(KEY_K1_HOLD);held=0;run(25);request=txn.seq;
+    state_frame(CP_LOCKED,0,CP_STATUS_OUTPUT_ZERO);
+    assert(!txn.type && state==H_LOCKED && !active_session);
+    result(CP_ARM,request,CP_DENIED_MODE);run(100);
+    assert(state==H_LOCKED && tx_count[CP_ARM]==1 && !tx_count[CP_STOP]);
+    setup();held=1;Keys(KEY_K1_HOLD);held=0;run(25);request=txn.seq;
+    state_frame(CP_MAINT,0,CP_STATUS_OUTPUT_ZERO);
+    result(CP_ARM,request,CP_DENIED_MODE);run(100);
+    assert(!txn.type && state==H_WAIT && tx_count[CP_ARM]==1 && !active_session);
+    setup();held=1;Keys(KEY_K1_HOLD);held=0;run(25);request=txn.seq;
+    Cp_Init(&f,CP_HELLO_RSP,3003,1001,1,0);Cp_Put32(f.payload,CP_CAPABILITIES);Cp_Put16(f.payload+4,500);incoming_frame(&f);
+    assert(!txn.type && !auto_arm_pending && car.boot==3003);
+    Cp_Init(&f,CP_RESULT,2002,1001,1,77);f.payload[0]=CP_ARM;f.payload[1]=CP_PENDING;Cp_Put32(f.payload+2,request);Cp_Put16(f.payload+10,300);incoming_frame(&f);
+    Cp_Init(&f,CP_STATE,2002,1001,1,77);f.payload[0]=CP_ARM_WAIT;Cp_Put16(f.payload+4,300);Cp_Put16(f.payload+10,CP_STATUS_OUTPUT_ZERO);incoming_frame(&f);
+    run(100);assert(!active_session && !txn.type && tx_count[CP_ARM]==1 && !tx_count[CP_DRIVE]);
+}
 static void arm(void)
 {
     held=1;Keys(KEY_K1_HOLD);held=0;assert(txn.type==CP_ARM);assert(state==H_ARM_WAIT);
@@ -107,5 +173,5 @@ static void calibration(void)
     assert(!active_session && state!=H_ARMED);
 }
 int main(void)
-{normal_and_stale();unsafe_state();peer_restart_during_stop();calibration();puts("PASS handset actual state machine: explicit arm, stale state/ADC stop, confirmation triple, wrong session, navigation, guided first calibration");return 0;}
+{arm_transport_recovery();arm_transport_expiry();arm_terminal_and_peer_change();normal_and_stale();unsafe_state();peer_restart_during_stop();calibration();puts("PASS handset actual state machine: bounded same-transaction ARM retries, delayed STATE/RESULT, expiry without revival, terminal states/peer change, explicit arm, stale state/ADC stop, confirmation triple, navigation, guided first calibration");return 0;}
 #endif

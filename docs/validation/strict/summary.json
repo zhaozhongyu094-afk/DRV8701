@@ -1,6 +1,6 @@
 {
-  "started_utc": "2026-12-10T05:21:43.648893+00:00",
-  "source_sha256": "efbbc5301cbdd33b16ef71eda1d027bcd12dc8a4b18ec3def6a3cc017e48a4a9",
+  "started_utc": "2026-12-10T06:43:08.371562+00:00",
+  "source_sha256": "2373aeea4edfd0bc29e951d402d4f95c043e00bbdc2642ac9ac11a4ff2b6adb9",
   "passed": true,
   "scope": "host actual-source tests and linked ARM code with simulated peripherals; no physical board",
   "stages": [
@@ -8,60 +8,60 @@
       "name": "build",
       "passed": true,
       "exit_code": 0,
-      "seconds": 2.803,
+      "seconds": 2.93,
       "log": "build.log"
     },
     {
       "name": "control",
       "passed": true,
       "exit_code": 0,
-      "seconds": 1.271,
+      "seconds": 1.262,
       "log": "control.log"
     },
     {
       "name": "remote",
       "passed": true,
       "exit_code": 0,
-      "seconds": 1.326,
+      "seconds": 1.703,
       "log": "remote.log"
     },
     {
       "name": "ui",
       "passed": true,
       "exit_code": 0,
-      "seconds": 1.376,
+      "seconds": 1.316,
       "log": "ui.log"
     },
     {
       "name": "power",
       "passed": true,
       "exit_code": 0,
-      "seconds": 0.219,
+      "seconds": 0.239,
       "log": "power.log"
     },
     {
       "name": "layout",
       "passed": true,
       "exit_code": 0,
-      "seconds": 0.162,
+      "seconds": 0.117,
       "log": "layout.log"
     },
     {
       "name": "car_elf",
       "passed": true,
       "exit_code": 0,
-      "seconds": 0.757,
+      "seconds": 1.285,
       "log": "car_elf.log"
     },
     {
       "name": "paired_elf",
       "passed": true,
       "exit_code": 0,
-      "seconds": 2.344,
+      "seconds": 5.073,
       "log": "paired_elf.log"
     }
   ],
-  "finished_utc": "2026-12-10T05:21:53.941647+00:00",
+  "finished_utc": "2026-12-10T06:43:22.341099+00:00",
   "builds": [
     {
       "target": "car",
@@ -74,13 +74,13 @@
         "APP_AUTO_ARM_ON_POWERUP": 0
       },
       "source_files": 39,
-      "flash_bytes": 46292,
+      "flash_bytes": 46312,
       "ram_static_bytes": 5248,
       "ram_reserved_bytes": 9860,
       "ram_stack_heap_reserve_bytes": 4612,
       "flash_limit_bytes": 63488,
       "ram_limit_bytes": 20480,
-      "hex_sha256": "7bcd0fc020afd99e2bdd100daf72900863d1fc15fbc602c78de62044c9a0bbfe",
+      "hex_sha256": "4fbfcb284427e43734f0f3fe31b84a214ad41769e230469b62216591df71667b",
       "elf": "build/car/DRV8701_F103.elf",
       "warnings": ""
     },
@@ -95,13 +95,13 @@
         "APP_AUTO_ARM_ON_POWERUP": 0
       },
       "source_files": 34,
-      "flash_bytes": 30364,
-      "ram_static_bytes": 2052,
-      "ram_reserved_bytes": 6660,
+      "flash_bytes": 30960,
+      "ram_static_bytes": 2060,
+      "ram_reserved_bytes": 6668,
       "ram_stack_heap_reserve_bytes": 4608,
       "flash_limit_bytes": 63488,
       "ram_limit_bytes": 20480,
-      "hex_sha256": "82284ba12240887b32ad16b44b8ee357d381156e12780845ae728662cc018cce",
+      "hex_sha256": "1740af574def61392030a6292b8f3bf4901c697f88c95466d423d9ef999275fa",
       "elf": "build/handheld/Handheld_F103.elf",
       "warnings": ""
     }

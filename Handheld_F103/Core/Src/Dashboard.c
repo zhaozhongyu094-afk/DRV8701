@@ -10,7 +10,7 @@ static uint8_t Fresh(const CarReadings *c,uint8_t i,uint32_t now,uint32_t age)
 {return (c->seen&(1U<<i)) && now-c->received[i]<=age;}
 static const char *State(uint8_t s)
 {
-    switch(s) {case H_STANDBY:return "STANDBY";case H_ARM_WAIT:return "CENTER";case H_ARMED:return "ARMED";
+    switch(s) {case H_STANDBY:return "STANDBY";case H_ARM_WAIT:return "ARM WAIT";case H_ARMED:return "ARMED";
     case H_DISARM_PENDING:return "WAIT";case H_STOP_PENDING:return "STOP?";case H_LOCKED:return "LOCKED";
     case H_SETTINGS:case H_STICK_CAL:return "SETUP";default:return "WAIT";}
 }
@@ -23,6 +23,20 @@ static void Fixed(char *out,int32_t milli,const char *unit)
     uint32_t mag=milli<0?(uint32_t)(-(milli+1))+1U:(uint32_t)milli;
     if(mag>99999U || (milli<0 && mag>9999U)) snprintf(out,12,"OVR%s",unit);
     else snprintf(out,12,"%s%lu.%02lu%s",milli<0?"-":"",(unsigned long)(mag/1000),(unsigned long)((mag%1000)/10),unit);
+}
+static void DriveStatus(const HandsetView *v,uint8_t live)
+{
+    char line[22];const char *message=v->message;
+    if(!message || !*message) message=live?"NOT ARMED":"WAIT CAR";
+    if(!v->stick.raw_valid) message="ADC ERROR";
+    else if(!v->stick.valid) message=APP_REQUIRE_STICK_CALIBRATION?"CAL REQUIRED":"STICK CFG ERROR";
+    else if(!live && strcmp(message,"PROTO MISMATCH") && strcmp(message,"WATCHDOG ERROR"))
+        message=(v->car.seen&1U)?"STATE STALE":"WAIT CAR";
+    /* A fresh STATE proves the application link. It does not grant driving.
+     * Keep the reason visible; ACK statistics remain on the LINK page. */
+    if(live) snprintf(line,sizeof(line),"LINK %.16s",message);
+    else snprintf(line,sizeof(line),"%.21s",message);
+    Text(0,56,line);
 }
 void Dashboard_Draw(const HandsetView *v,uint32_t now)
 {
@@ -47,9 +61,7 @@ void Dashboard_Draw(const HandsetView *v,uint32_t now)
         } else {Text(8,27,"--");Text(80,27,"--");}
         if(power) {Fixed(p,(int32_t)c->mv,"V");Text(0,47,p);}else Text(0,47,"--V");
         if(live) snprintf(b,sizeof(b),"LIM %u.%u%%",c->limit/10,c->limit%10);else strcpy(b,"LIM --");Right(47,b);
-        if(!v->stick.raw_valid) Text(0,56,"ADC ERR");
-        else if(!v->stick.valid) Text(0,56,APP_REQUIRE_STICK_CALIBRATION?"CAL REQUIRED":"STICK CFG ERROR");
-        else {snprintf(b,sizeof(b),"ACK %u%%",v->ack_percent);Text(0,56,b);Right(56,live?(c->locks?"CHECK CAR":"V2"):"STALE");}
+        DriveStatus(v,live);
     } else if(v->page==1) {
         Header("CAR 2/3",live?(c->fault?"FAULT":c->locks?"LOCKED":"LIVE"):"STALE");Text(2,12,"LEFT");Text(76,12,"RIGHT");
         for(i=0;i<2;i++) {

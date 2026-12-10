@@ -38,4 +38,19 @@ static void stick(void)
     for(raw=0;raw<=4095;raw++) {v=Stick_Normalize((uint16_t)raw,&p,0,1);assert(v>=last && v>=-1000 && v<=1000);last=v;}
     p.max[0]=p.center[0]+299;assert(!HandsetParameters_Validate(&p));assert(!HandsetParameters_InputReady(&p));assert(!Stick_Normalize(4095,&p,0,1));p.max[0]=4095;p.deadband[0]=151;assert(!HandsetParameters_Validate(&p));p.deadband[0]=40;p.throttle_axis=p.steer_axis;assert(!HandsetParameters_Validate(&p));
 }
-int main(void) {protocol();stick();puts("PASS protocol vectors, malformed/range/reserved/sequence checks, CRC and exhaustive 12-bit joystick normalization");return 0;}
+static void factory_neutral(void)
+{
+    StickConfig p;uint16_t raw;
+    HandsetParameters_Defaults(&p);
+    assert(!p.cal_valid);
+    /* The original PA3/PA5 joystick code treated these complete ADC ranges as
+     * neutral. Factory presets must retain them, including off-center rests. */
+    p.cal_valid=1;
+    for(raw=1851;raw<=2150;raw++) assert(Stick_Normalize(raw,&p,0,1)==0);
+    for(raw=1951;raw<=2150;raw++) assert(Stick_Normalize(raw,&p,1,1)==0);
+    assert(Stick_Normalize(1800,&p,0,1)<0);
+    assert(Stick_Normalize(2250,&p,0,1)>0);
+    assert(Stick_Normalize(1850,&p,1,1)<0);
+    assert(Stick_Normalize(2250,&p,1,1)>0);
+}
+int main(void) {protocol();factory_neutral();stick();puts("PASS protocol vectors, malformed/range/reserved/sequence checks, CRC, original factory neutral ranges and exhaustive 12-bit joystick normalization");return 0;}
