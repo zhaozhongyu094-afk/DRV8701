@@ -30,6 +30,8 @@
 
 static SPI_HandleTypeDef *s_spi;
 static uint8_t s_ready;
+static uint8_t s_tx_busy;
+static uint32_t s_tx_started;
 static const uint8_t s_address[COMM_NRF_ADDRESS_WIDTH] = COMM_NRF_ADDRESS_BYTES;
 
 static void Nrf_Csn(GPIO_PinState state) { HAL_GPIO_WritePin(NRF_CSN_GPIO_Port, NRF_CSN_Pin, state); }
@@ -38,7 +40,7 @@ static void Nrf_Ce(GPIO_PinState state) { HAL_GPIO_WritePin(NRF_CE_GPIO_Port, NR
 static uint8_t Nrf_Transfer(uint8_t value)
 {
     uint8_t result = 0U;
-    (void)HAL_SPI_TransmitReceive(s_spi, &value, &result, 1U, 20U);
+    (void)HAL_SPI_TransmitReceive(s_spi, &value, &result, 1U, 1U);
     return result;
 }
 
@@ -112,58 +114,49 @@ void Nrf24_EnterReceive(void)
     Nrf_Ce(GPIO_PIN_SET);
 }
 
-static HAL_StatusTypeDef Nrf_SendTo(const uint8_t *data, uint8_t length, const uint8_t *reply_address)
+void Nrf24_Service(void)
 {
-    uint8_t payload[COMM_NRF_PAYLOAD_SIZE];
     uint8_t status;
-    uint32_t start;
-    if ((s_ready == 0U) || (data == 0)) return HAL_ERROR;
-    if (length > COMM_NRF_PAYLOAD_SIZE) length = COMM_NRF_PAYLOAD_SIZE;
-    (void)memset(payload, 0, sizeof(payload));
-    (void)memcpy(payload, data, length);
+    if (!s_tx_busy) return;
+    status = Nrf_ReadReg(NRF_REG_STATUS);
+    if (!(status & (NRF_STATUS_TX_DS | NRF_STATUS_MAX_RT)) && HAL_GetTick()-s_tx_started < 5U) return;
     Nrf_Ce(GPIO_PIN_RESET);
-    if (reply_address != 0)
-    {
-        Nrf_WriteBuffer(NRF_REG_TX_ADDR, reply_address, COMM_NRF_ADDRESS_WIDTH);
-        Nrf_WriteBuffer(NRF_REG_RX_ADDR_P0, reply_address, COMM_NRF_ADDRESS_WIDTH);
-        Nrf_WriteReg(NRF_REG_SETUP_RETR, 0x01U);
-    }
+    Nrf_WriteReg(NRF_REG_STATUS, NRF_STATUS_TX_DS | NRF_STATUS_MAX_RT);
+    Nrf_Command(NRF_CMD_FLUSH_TX);
+    Nrf_WriteBuffer(NRF_REG_RX_ADDR_P0, s_address, COMM_NRF_ADDRESS_WIDTH);
+    Nrf_WriteBuffer(NRF_REG_TX_ADDR, s_address, COMM_NRF_ADDRESS_WIDTH);
+    s_tx_busy = 0U;
+    Nrf24_EnterReceive();
+}
+uint8_t Nrf24_Busy(void) { return s_tx_busy; }
+void Nrf24_FlushRx(void) { if(s_ready) Nrf_Command(NRF_CMD_FLUSH_RX); }
+static HAL_StatusTypeDef Nrf_SendTo(const uint8_t *data, uint8_t length, const uint8_t *address)
+{
+    uint8_t packet[COMM_NRF_PAYLOAD_SIZE+1U], received[COMM_NRF_PAYLOAD_SIZE+1U];
+    if (!s_ready || !data || length!=COMM_NRF_PAYLOAD_SIZE) return HAL_ERROR;
+    if (s_tx_busy) return HAL_BUSY;
+    Nrf_Ce(GPIO_PIN_RESET);
+    Nrf_WriteBuffer(NRF_REG_TX_ADDR, address, COMM_NRF_ADDRESS_WIDTH);
+    Nrf_WriteBuffer(NRF_REG_RX_ADDR_P0, address, COMM_NRF_ADDRESS_WIDTH);
+    Nrf_WriteReg(NRF_REG_SETUP_RETR, 0x03U);
     Nrf_WriteReg(NRF_REG_CONFIG, COMM_NRF_CRC_CONFIG | 0x02U);
     Nrf_WriteReg(NRF_REG_STATUS, NRF_STATUS_TX_DS | NRF_STATUS_MAX_RT);
     Nrf_Command(NRF_CMD_FLUSH_TX);
+    packet[0]=NRF_CMD_W_TX_PAYLOAD;
+    memcpy(packet+1,data,length);
     Nrf_Csn(GPIO_PIN_RESET);
-    (void)Nrf_Transfer(NRF_CMD_W_TX_PAYLOAD);
-    for (length = 0U; length < COMM_NRF_PAYLOAD_SIZE; ++length) (void)Nrf_Transfer(payload[length]);
-    Nrf_Csn(GPIO_PIN_SET);
-    Nrf_Ce(GPIO_PIN_SET);
-    HAL_Delay(1U);
-    Nrf_Ce(GPIO_PIN_RESET);
-    start = HAL_GetTick();
-    do
-    {
-        status = Nrf_ReadReg(NRF_REG_STATUS);
-    } while (((status & (NRF_STATUS_TX_DS | NRF_STATUS_MAX_RT)) == 0U) && ((HAL_GetTick() - start) < 20U));
-    Nrf_WriteReg(NRF_REG_STATUS, NRF_STATUS_TX_DS | NRF_STATUS_MAX_RT);
-    if (reply_address != 0)
-    {
-        Nrf_WriteBuffer(NRF_REG_RX_ADDR_P0, s_address, COMM_NRF_ADDRESS_WIDTH);
-        Nrf_WriteBuffer(NRF_REG_TX_ADDR, s_address, COMM_NRF_ADDRESS_WIDTH);
-        Nrf_WriteReg(NRF_REG_SETUP_RETR, 0x2FU);
+    if(HAL_SPI_TransmitReceive(s_spi,packet,received,sizeof(packet),1U)!=HAL_OK) {
+        Nrf_Csn(GPIO_PIN_SET); Nrf24_EnterReceive(); return HAL_ERROR;
     }
-    Nrf24_EnterReceive();
-    return ((status & NRF_STATUS_TX_DS) != 0U) ? HAL_OK : HAL_TIMEOUT;
+    Nrf_Csn(GPIO_PIN_SET);
+    s_tx_started=HAL_GetTick(); s_tx_busy=1U;
+    Nrf_Ce(GPIO_PIN_SET);
+    return HAL_OK; /* accepted locally, NOT an application or radio acknowledgement */
 }
-
-HAL_StatusTypeDef Nrf24_Send(const uint8_t *data, uint8_t length)
-{
-    return Nrf_SendTo(data, length, 0);
-}
-
-HAL_StatusTypeDef Nrf24_SendTelemetry(const uint8_t *data, uint8_t length)
-{
-    static const uint8_t address[COMM_NRF_ADDRESS_WIDTH] = CAR_TELEM_ADDRESS;
-    return Nrf_SendTo(data, length, address);
-}
+HAL_StatusTypeDef Nrf24_Send(const uint8_t *data,uint8_t length)
+{ return Nrf_SendTo(data,length,s_address); }
+HAL_StatusTypeDef Nrf24_SendTelemetry(const uint8_t *data,uint8_t length)
+{ static const uint8_t address[5]=CAR_TELEM_ADDRESS; return Nrf_SendTo(data,length,address); }
 
 uint8_t Nrf24_Receive(uint8_t *data, uint8_t capacity)
 {
@@ -171,13 +164,13 @@ uint8_t Nrf24_Receive(uint8_t *data, uint8_t capacity)
     uint8_t status = 0U;
     uint8_t payload[COMM_NRF_PAYLOAD_SIZE] = {0U};
     HAL_StatusTypeDef transfer;
-    if ((s_ready == 0U) || (data == 0)) return 0U;
+    if ((s_ready == 0U) || s_tx_busy || (data == 0)) return 0U;
     if ((Nrf_ReadReg(NRF_REG_FIFO_STATUS) & NRF_FIFO_RX_EMPTY) != 0U) return 0U;
     Nrf_Csn(GPIO_PIN_RESET);
-    transfer = HAL_SPI_TransmitReceive(s_spi, &command, &status, 1U, 20U);
+    transfer = HAL_SPI_TransmitReceive(s_spi, &command, &status, 1U, 1U);
     /* Only pipe 0 is enabled. Bits 3:1 = 7 indicate an empty RX FIFO. */
     if ((transfer == HAL_OK) && ((status & 0x0EU) == 0U))
-        transfer = HAL_SPI_Receive(s_spi, payload, sizeof(payload), 20U);
+        transfer = HAL_SPI_Receive(s_spi, payload, sizeof(payload), 1U);
     else
         transfer = HAL_ERROR;
     Nrf_Csn(GPIO_PIN_SET);

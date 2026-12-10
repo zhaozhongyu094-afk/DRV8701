@@ -1,0 +1,582 @@
+[
+  {
+    "group": "01_car_main",
+    "file": "01_car_main/01_car.png",
+    "label": "CAR 1/5 | Drive overview",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "01_car_main",
+    "file": "01_car_main/02_motor.png",
+    "label": "MOTOR 2/5 | Both wheels",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "01_car_main",
+    "file": "01_car_main/03_pwm.png",
+    "label": "PWM 3/5 | Signed history (+/-50%)",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "01_car_main",
+    "file": "01_car_main/04_power.png",
+    "label": "POWER 4/5 | Three rails",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "01_car_main",
+    "file": "01_car_main/05_link.png",
+    "label": "LINK 5/5 | Diagnostics",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "02_car_actions",
+    "file": "02_car_actions/01_car_standby.png",
+    "label": "CAR | Explicit arm focus",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "02_car_actions",
+    "file": "02_car_actions/02_limit_draft.png",
+    "label": "CAR | Limit draft (not applied)",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "02_car_actions",
+    "file": "02_car_actions/03_encoder_info.png",
+    "label": "Read-only encoder diagnostics",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "02_car_actions",
+    "file": "02_car_actions/04_settings.png",
+    "label": "Car settings (first release)",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/01_safe.png",
+    "label": "Safety confirmation",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/02_l_ready.png",
+    "label": "LEFT | Confirm test",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/03_l_pulse.png",
+    "label": "LEFT | Limited pulse",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/04_l_settle.png",
+    "label": "LEFT | Confirm stopped",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/05_l_which.png",
+    "label": "LEFT | Identify physical wheel",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/06_l_dir.png",
+    "label": "LEFT | Confirm direction",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/07_r_ready.png",
+    "label": "RIGHT | Confirm test",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/08_r_pulse.png",
+    "label": "RIGHT | Limited pulse",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/09_r_settle.png",
+    "label": "RIGHT | Confirm stopped",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/10_r_which.png",
+    "label": "RIGHT | Identify physical wheel",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/11_r_dir.png",
+    "label": "RIGHT | Confirm direction",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/12_map_review.png",
+    "label": "Mapping review",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/13_l_enc_ready.png",
+    "label": "LEFT | Select turns",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/14_l_enc_record.png",
+    "label": "LEFT | Hand-turn capture",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/15_l_enc_result.png",
+    "label": "LEFT | Candidate CPR and sign",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/16_r_enc_ready.png",
+    "label": "RIGHT | Select turns",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/17_r_enc_record.png",
+    "label": "RIGHT | Hand-turn capture",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/18_r_enc_result.png",
+    "label": "RIGHT | Candidate CPR and sign",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/19_review_all.png",
+    "label": "Full candidate review",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/20_save.png",
+    "label": "Explicit flash save",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/21_done.png",
+    "label": "Complete, remain locked",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/22_check.png",
+    "label": "Failed test or unclear wheel",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "03_car_calibration",
+    "file": "03_car_calibration/23_abort.png",
+    "label": "Canceled calibration",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "04_remote_main",
+    "file": "04_remote_main/01_drive.png",
+    "label": "DRIVE 1/3 | Throttle / steering",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "04_remote_main",
+    "file": "04_remote_main/02_car.png",
+    "label": "CAR 2/3 | Actual wheel feedback",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "04_remote_main",
+    "file": "04_remote_main/03_link.png",
+    "label": "LINK 3/3 | ACK quality (not RSSI)",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/01_settings.png",
+    "label": "Settings menu",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/02_settings_more.png",
+    "label": "Settings scroll",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/03_limit_edit.png",
+    "label": "Limit editing",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/04_limit_wait.png",
+    "label": "Await car confirmation",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/05_limit_applied.png",
+    "label": "Applied, not persisted",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/06_limit_saved.png",
+    "label": "Car confirmed save",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/07_deadzone.png",
+    "label": "Dead zone editing",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "05_remote_settings",
+    "file": "05_remote_settings/08_response.png",
+    "label": "Response curve",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/01_safe.png",
+    "label": "Confirm vehicle standby",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/02_center.png",
+    "label": "Release both sticks",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/03_thr_full_fwd.png",
+    "label": "THR | FULL FWD",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/04_thr_full_rev.png",
+    "label": "THR | FULL REV",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/05_str_full_left.png",
+    "label": "STR | FULL LEFT",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/06_str_full_right.png",
+    "label": "STR | FULL RIGHT",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/07_check_center.png",
+    "label": "Check normalized center",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/08_apply.png",
+    "label": "Review and apply",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "06_remote_stick_cal",
+    "file": "06_remote_stick_cal/09_error.png",
+    "label": "Invalid ADC / calibration",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/01_remote_stop_pending.png",
+    "label": "Remote STOP pending",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/02_remote_stop_unknown.png",
+    "label": "Remote STOP not confirmed",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/03_remote_stop_confirmed.png",
+    "label": "Remote STOP confirmed (output zero)",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/04_car_fault.png",
+    "label": "Car fault lock",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/05_car_link_lost.png",
+    "label": "Car link loss lock",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  },
+  {
+    "group": "07_safety",
+    "file": "07_safety/06_remote_arm_wait.png",
+    "label": "Remote arm waiting",
+    "size": [
+      128,
+      64
+    ],
+    "mode": "1-bit"
+  }
+]

@@ -35,6 +35,8 @@ void NRF24L01_Tx(void);
 
 void NRF24L01_Init(void);
 uint8_t NRF24L01_Send(void);
+uint8_t NRF24L01_ServiceTx(void);
+uint8_t NRF24L01_Busy(void);
 uint8_t NRF24L01_Receive(void);
 void NRF24L01_UpdateRxAddress(void);
 

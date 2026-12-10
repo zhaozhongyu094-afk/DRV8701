@@ -17,6 +17,12 @@ void Oled_Pixel(int x, int y);
 void Oled_Line(int x, int y, int end_x, int end_y);
 void Oled_InvertRow(uint8_t page, uint8_t width);
 void Oled_DrawInt(uint8_t x, uint8_t y, int32_t value);
+/* Enqueue one immutable frame; HAL_BUSY leaves the existing frame intact. */
 HAL_StatusTypeDef Oled_Update(void);
+/* One foreground bus transaction per call, never called from an ISR. */
+HAL_StatusTypeDef Oled_Service(void);
+uint8_t Oled_TransferPending(void);
+/* Read-only native 128x64 page-buffer access for snapshots and host tests. */
+const uint8_t *Oled_Framebuffer(void);
 
 #endif /* DRV8701_SSD1306_H */

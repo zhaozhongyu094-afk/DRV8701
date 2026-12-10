@@ -4,6 +4,7 @@
 static volatile uint32_t s_count[MOTOR_COUNT]; /* modular odometry, including reverse */
 static uint32_t s_read_count[MOTOR_COUNT], s_read_tick[MOTOR_COUNT];
 static uint16_t s_previous[MOTOR_COUNT];
+static volatile uint32_t s_sample_ms;
 
 static uint16_t Encoder_Counter(MotorId_t id)
 {
@@ -23,6 +24,7 @@ void BspEncoder_Init(void)
 void BspEncoder_Service1ms(void)
 {
     unsigned i;
+    s_sample_ms = HAL_GetTick();
     for (i=0; i<MOTOR_COUNT; ++i) {
         uint16_t now = Encoder_Counter((MotorId_t)i);
         int16_t change = (int16_t)(uint16_t)(now - s_previous[i]);
@@ -30,6 +32,8 @@ void BspEncoder_Service1ms(void)
         s_count[i] += (uint32_t)(int32_t)change;
     }
 }
+
+uint32_t BspEncoder_LastSampleMs(void) { return s_sample_ms; }
 
 int32_t BspEncoder_GetCount(MotorId_t id)
 {

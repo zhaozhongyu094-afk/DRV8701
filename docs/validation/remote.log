@@ -1,0 +1,3 @@
+PASS protocol vectors, malformed/range/reserved/sequence checks, CRC and exhaustive 12-bit joystick normalization
+PASS handset actual state machine: explicit arm, stale state/ADC stop, confirmation triple, wrong session, navigation, guided first calibration
+PASS actual two-key ISR: boot hold, bounce, release click, one-shot hold, safe chord, driving chord STOP, queue overflow, stale foreground chord guard

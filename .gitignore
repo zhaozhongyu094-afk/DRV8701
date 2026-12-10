@@ -11,3 +11,7 @@ DebugConfig/
 *.map
 *.build_log.htm
 __pycache__/
+
+/build/
+.pytest_cache/
+*.su

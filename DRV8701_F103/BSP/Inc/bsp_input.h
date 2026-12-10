@@ -27,5 +27,7 @@ void BspInput_Init(void);
 void BspInput_Service1ms(void);
 uint8_t BspInput_Pop(InputEvent_t *event);
 uint8_t BspInput_GetHeld(void);
+/* Independent physical stop input; never affected by queue/chord suppression. */
+uint8_t BspInput_StopPressed(void);
 
 #endif

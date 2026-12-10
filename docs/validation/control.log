@@ -1,0 +1,10 @@
+PASS boot/explicit ARM/new session/neutral/ratio mixing/strict limit/timeout ISR/stop lock
+PASS rejected stale/duplicate ADC frames reset ARM neutral qualification
+PASS reverse deadtime/both-wheel fault/maintenance ownership
+PASS full left/right correction/retest/independent encoder map/CPR/apply/save/valid signed RPM
+PASS encoder skip retains only trusted complete data; corrections and failed rounds invalidate stale/partial data
+PASS every erase/program/commit failure preserves previous Flash record
+PASS Flash sequence wrap and exact revision matching including UINT32_MAX
+PASS legacy polarity migration retains old page and never invents verification
+PASS tick wrap/aborted calibration has no partial apply
+All control tests passed.

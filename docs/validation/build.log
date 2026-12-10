@@ -1,0 +1,32 @@
+car:   46144	    132	   9728	  56004	   dac4	<repo>/build/car/DRV8701_F103.elf
+handheld:   29928	    108	   6552	  36588	   8eec	<repo>/build/handheld/Handheld_F103.elf
+[
+  {
+    "target": "car",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "source_files": 39,
+    "flash_bytes": 46276,
+    "ram_static_bytes": 5248,
+    "ram_reserved_bytes": 9860,
+    "ram_stack_heap_reserve_bytes": 4612,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "4c89a3660d475a545e37a144f2a6496d1e27bdd0782a867b877d9a1db09e824f",
+    "elf": "build/car/DRV8701_F103.elf",
+    "compiler_warning_lines": 0
+  },
+  {
+    "target": "handheld",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "source_files": 34,
+    "flash_bytes": 30036,
+    "ram_static_bytes": 2052,
+    "ram_reserved_bytes": 6660,
+    "ram_stack_heap_reserve_bytes": 4608,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "ce49946903715aa0d71b72883b59397eaf7e0f8868d4b905ba1f0ca26a9ac09e",
+    "elf": "build/handheld/Handheld_F103.elf",
+    "compiler_warning_lines": 0
+  }
+]

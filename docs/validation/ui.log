@@ -1,0 +1,4 @@
+PASS panel navigation/draft/apply/cancel, stale event rejection, calibration choices, maintenance and STOP
+PASS all native 128x64 firmware frames fit without clipped text
+PASS frozen frame, true pixel y, one 32-byte bounded transfer and I2C failure invalidation
+Native 128x64 PNG snapshots: <repo>/build/ui_snapshots

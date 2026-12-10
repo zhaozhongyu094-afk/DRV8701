@@ -12,101 +12,143 @@
 #include "power_monitor.h"
 #include "communication.h"
 #include "vehicle_control.h"
+#include "wheel_calibration.h"
 #include "ui.h"
+#include <string.h>
 
 static volatile uint8_t s_initialized;
-static uint32_t s_control_tick, s_power_tick, s_ui_tick;
+static volatile uint32_t s_control_tick, s_safety_tick;
+static uint32_t s_power_tick, s_ui_tick, s_completed_tick, s_watchdog_tick;
 static uint32_t s_last_fault_tick;
-static uint8_t s_sound_armed;
+static uint8_t s_sound_armed, s_key4_ms, s_key4_issued;
+static AppHealth_t s_health;
 
 static void App_FaultFeedback(void)
 {
-    uint32_t now = HAL_GetTick();
+    uint32_t now=HAL_GetTick();
     if (FaultManager_GetLatched()) {
-        if (s_sound_armed && APP_BUZZER_FAULT_MS)
-            (void)BspBuzzer_Beep(APP_BUZZER_FAULT_MS);
-        s_sound_armed = 0U;
-        s_last_fault_tick = now;
-    } else if (FaultManager_InhibitMask()) {
-        s_last_fault_tick = now;
-    } else if (now - s_last_fault_tick >= 1000U) {
-        s_sound_armed = 1U;
-    }
+        if (s_sound_armed && APP_BUZZER_FAULT_MS) (void)BspBuzzer_Beep(APP_BUZZER_FAULT_MS);
+        s_sound_armed=0U; s_last_fault_tick=now;
+    } else if (FaultManager_InhibitMask()) s_last_fault_tick=now;
+    else if (now-s_last_fault_tick>=1000U) s_sound_armed=1U;
 }
 
+static uint8_t App_StartWatchdog(void)
+{
+#if APP_FEATURE_WATCHDOG
+    uint32_t start=HAL_GetTick();
+    RCC->CSR |= RCC_CSR_LSION;
+    while ((RCC->CSR&RCC_CSR_LSIRDY)==0U) {
+        if (HAL_GetTick()-start>100U) return 0U;
+    }
+    IWDG->KR=0x5555U;
+    IWDG->PR=4U;       /* /64; 625 ticks is nominally 1 s at 40 kHz LSI. */
+    IWDG->RLR=624U;    /* LSI tolerance and reset/output timing need bench checks. */
+    start=HAL_GetTick();
+    while (IWDG->SR!=0U) {
+        if (HAL_GetTick()-start>100U) return 0U;
+    }
+    IWDG->KR=0xAAAAU;
+    IWDG->KR=0xCCCCU;
+    return 1U;
+#else
+    return 0U;
+#endif
+}
+static void App_ServiceWatchdog(void)
+{
+#if APP_FEATURE_WATCHDOG
+    uint32_t now=HAL_GetTick();
+    VehicleStatus_t state;
+    if (!s_health.watchdog_ready || now-s_watchdog_tick<50U) return;
+    VehicleControl_GetStatus(&state);
+    /* New completed control work AND live independent safety ticks are required. */
+    if (now-s_completed_tick>APP_CONTROL_DEADLINE_MS || now-s_safety_tick>2U ||
+        (state.lock_mask&VEHICLE_STOP_OVERRUN)!=0U) return;
+    IWDG->KR=0xAAAAU;
+    s_watchdog_tick=now;
+    ++s_health.watchdog_feeds;
+#endif
+}
 void App_Init(void)
 {
-    s_initialized = 0U;
-
-    BspMotor_Init();
-    BspEncoder_Init();
-    BspInput_Init();
-    Parameters_Init();
-    FaultManager_Init();
-    MotorControl_Init();
-    VehicleControl_Init();
+    s_initialized=0U;
+    (void)memset(&s_health,0,sizeof(s_health));
+    s_key4_ms=s_key4_issued=0U;
+    BspMotor_Init(); BspEncoder_Init(); BspInput_Init();
+    Parameters_Init(); FaultManager_Init(); MotorControl_Init(); VehicleControl_Init();
+    WheelCalibration_Init();
     MotorControl_SetFaultMask(FaultManager_InhibitMask());
-    PowerMonitor_Init();
-    Communication_Init();
-    Panel_Init();
-    Ui_Init();
-
+    PowerMonitor_Init(); Communication_Init(); Panel_Init(); Ui_Init();
     BspMotor_StopAll();
-    s_last_fault_tick = HAL_GetTick();
-    s_control_tick = s_power_tick = s_ui_tick = s_last_fault_tick;
-    s_sound_armed = 0U;
-    s_initialized = 1U;
+    s_health.watchdog_ready=App_StartWatchdog();
+#if APP_FEATURE_WATCHDOG
+    if (!s_health.watchdog_ready) VehicleControl_RequestStop(VEHICLE_STOP_OVERRUN);
+#endif
+    s_last_fault_tick=HAL_GetTick();
+    s_control_tick=s_completed_tick=s_safety_tick=s_power_tick=s_ui_tick=s_watchdog_tick=s_last_fault_tick;
+    s_sound_armed=0U;
+    s_initialized=1U;
 }
-
 void App_Run(void)
 {
-    uint32_t now = HAL_GetTick();
-
-    if (now - s_control_tick >= APP_CONTROL_PERIOD_MS)
-    {
-        s_control_tick = now;
+    uint32_t now=HAL_GetTick();
+    uint32_t gap=now-s_control_tick;
+    if (gap>=APP_CONTROL_PERIOD_MS) {
+        if (gap>s_health.max_control_gap_ms) s_health.max_control_gap_ms=gap;
+        if (gap>APP_CONTROL_DEADLINE_MS) ++s_health.control_overruns;
+        s_control_tick=now;
         FaultManager_Task10ms();
         MotorControl_SetFaultMask(FaultManager_InhibitMask());
-        App_FaultFeedback();
         Communication_Task10ms();
         Panel_Task();
+        WheelCalibration_Task10ms();
         VehicleControl_Task10ms();
         MotorControl_Task10ms();
+        App_FaultFeedback();
+        ++s_health.control_cycles;
+        s_completed_tick=HAL_GetTick();
     }
-
-    if (now - s_power_tick >= APP_POWER_MONITOR_PERIOD_MS)
-    {
-        s_power_tick = now;
-        PowerMonitor_Task100ms();
+    Communication_Poll();
+    now=HAL_GetTick();
+    if (now-s_power_tick>=APP_POWER_MONITOR_PERIOD_MS) {
+        s_power_tick=now; PowerMonitor_Task100ms();
     }
-    if (now - s_ui_tick >= APP_UI_PERIOD_MS)
-    {
-        s_ui_tick = now;
-        Ui_Task100ms();
+    if (now-s_ui_tick>=APP_UI_PERIOD_MS) {
+        s_ui_tick=now; Ui_Task100ms();
     }
+    /* Each service does one bounded transfer; no full-frame blocking refresh. */
+    Ui_Service();
+    PowerMonitor_Service();
+    App_ServiceWatchdog();
 }
-
 void App_1msTick(void)
 {
+    uint32_t now;
     BspBuzzer_Service1ms();
-    if (s_initialized == 0U)
-    {
-        return;
-    }
+    if (!s_initialized) return;
+    now=HAL_GetTick();
+    s_safety_tick=now;
+    /* KEY4 is sampled outside the UI event queue, including boot-held/chords. */
+    if (HAL_GPIO_ReadPin(KEY4_GPIO_Port,KEY4_Pin)==GPIO_PIN_RESET) {
+        BspMotor_EmergencyStop();
+        if (s_key4_ms<APP_INPUT_DEBOUNCE_MS) ++s_key4_ms;
+        if (s_key4_ms>=APP_INPUT_DEBOUNCE_MS && !s_key4_issued) {
+            s_key4_issued=1U;
+            VehicleControl_RequestStop(VEHICLE_STOP_KEY);
+        }
+    } else { s_key4_ms=0U; s_key4_issued=0U; }
     BspInput_Service1ms();
     BspEncoder_Service1ms();
+    VehicleControl_SafetyTick1ms();
+    if (now-s_control_tick>APP_CONTROL_DEADLINE_MS &&
+        (VehicleControl_OutputAllowed(0U)||VehicleControl_OutputAllowed(1U))) {
+        VehicleControl_RequestStop(VEHICLE_STOP_OVERRUN);
+    }
 }
-
 void App_FaultInputChanged(uint16_t gpio_pin)
 {
-    if (s_initialized == 0U)
-    {
-        return;
-    }
-    FaultManager_OnInterrupt(gpio_pin);
+    if (s_initialized) FaultManager_OnInterrupt(gpio_pin);
 }
-
-uint8_t App_GetSelectedMotor(void)
-{
-    return (uint8_t)Panel_State()->selected;
-}
+uint8_t App_GetSelectedMotor(void) { return 0U; /* Legacy diagnostic ABI; no wheel selection. */ }
+void App_GetHealth(AppHealth_t *health) { if (health) *health=s_health; }

@@ -1,0 +1,95 @@
+{
+  "started_utc": "2026-12-10T03:34:52.687649+00:00",
+  "source_sha256": "e7e938e02244066ce75bfd8582a034be57d767d10268712eb47c2428bca49020",
+  "passed": true,
+  "scope": "host actual-source tests and linked ARM code with simulated peripherals; no physical board",
+  "stages": [
+    {
+      "name": "build",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 2.833,
+      "log": "build.log"
+    },
+    {
+      "name": "control",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.651,
+      "log": "control.log"
+    },
+    {
+      "name": "remote",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.56,
+      "log": "remote.log"
+    },
+    {
+      "name": "ui",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.716,
+      "log": "ui.log"
+    },
+    {
+      "name": "power",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.215,
+      "log": "power.log"
+    },
+    {
+      "name": "layout",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.118,
+      "log": "layout.log"
+    },
+    {
+      "name": "car_elf",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.698,
+      "log": "car_elf.log"
+    },
+    {
+      "name": "paired_elf",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 2.039,
+      "log": "paired_elf.log"
+    }
+  ],
+  "finished_utc": "2026-12-10T03:35:00.562007+00:00",
+  "builds": [
+    {
+      "target": "car",
+      "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+      "source_files": 39,
+      "flash_bytes": 46276,
+      "ram_static_bytes": 5248,
+      "ram_reserved_bytes": 9860,
+      "ram_stack_heap_reserve_bytes": 4612,
+      "flash_limit_bytes": 63488,
+      "ram_limit_bytes": 20480,
+      "hex_sha256": "4c89a3660d475a545e37a144f2a6496d1e27bdd0782a867b877d9a1db09e824f",
+      "elf": "build/car/DRV8701_F103.elf",
+      "warnings": ""
+    },
+    {
+      "target": "handheld",
+      "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+      "source_files": 34,
+      "flash_bytes": 30036,
+      "ram_static_bytes": 2052,
+      "ram_reserved_bytes": 6660,
+      "ram_stack_heap_reserve_bytes": 4608,
+      "flash_limit_bytes": 63488,
+      "ram_limit_bytes": 20480,
+      "hex_sha256": "ce49946903715aa0d71b72883b59397eaf7e0f8868d4b905ba1f0ca26a9ac09e",
+      "elf": "build/handheld/Handheld_F103.elf",
+      "warnings": ""
+    }
+  ]
+}
