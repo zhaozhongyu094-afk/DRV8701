@@ -3,6 +3,7 @@
 #include "bsp_motor.h"
 #include "app_config.h"
 #include "board.h"
+#include "vehicle_control.h"
 
 static volatile uint8_t s_pending;
 static uint8_t s_active;
@@ -12,8 +13,8 @@ static uint8_t s_startup;
 
 static void Fault_StopMask(uint8_t mask)
 {
-    if ((mask & BSP_FAULT_MOTOR1) != 0U) BspMotor_Stop(MOTOR_1);
-    if ((mask & BSP_FAULT_MOTOR2) != 0U) BspMotor_Stop(MOTOR_2);
+    /* A drive fault stops the vehicle; the mask still records the actual source. */
+    if (mask != 0U) BspMotor_EmergencyStop();
 }
 
 void FaultManager_Init(void)
@@ -53,11 +54,16 @@ void FaultManager_OnInterrupt(uint16_t gpio_pin)
     /* Falling-edge EXTI keeps the source even for a pulse shorter than a scan. */
     s_pending |= mask;
     Fault_StopMask(mask);
+    if (!FaultManager_InStartupFilter()) VehicleControl_RequestStop(VEHICLE_STOP_FAULT);
 }
 
 uint8_t FaultManager_GetActive(void) { return s_active; }
 uint8_t FaultManager_GetLatched(void) { return s_latched; }
 uint8_t FaultManager_InhibitMask(void) { return s_pending | s_active | s_latched; }
+uint8_t FaultManager_InStartupFilter(void)
+{
+    return s_startup && HAL_GetTick() - s_startup_tick < APP_FAULT_STARTUP_FILTER_MS;
+}
 
 uint8_t FaultManager_Clear(void)
 {

@@ -1,0 +1,46 @@
+car:   41396	    132	   9720	  51248	   c830	/workspace/scratch/dcbb58d743ea/DRV8701/build/car/DRV8701_F103.elf
+handheld:   30796	    108	   6560	  37464	   9258	/workspace/scratch/dcbb58d743ea/DRV8701/build/handheld/Handheld_F103.elf
+[
+  {
+    "target": "car",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_SIMPLE_STARTUP": 1,
+      "APP_ENABLE_CALIBRATION_WIZARD": 0,
+      "APP_REQUIRE_WHEEL_CALIBRATION": 0,
+      "APP_REQUIRE_STICK_CALIBRATION": 0,
+      "APP_AUTO_ARM_ON_POWERUP": 1
+    },
+    "source_files": 39,
+    "flash_bytes": 41528,
+    "ram_static_bytes": 5240,
+    "ram_reserved_bytes": 9852,
+    "ram_stack_heap_reserve_bytes": 4612,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "21092d42b01c8102a3b034a21432119952f26231f1c2132bf579079fdcb3e5d6",
+    "elf": "build/car/DRV8701_F103.elf",
+    "compiler_warning_lines": 0
+  },
+  {
+    "target": "handheld",
+    "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_SIMPLE_STARTUP": 1,
+      "APP_ENABLE_CALIBRATION_WIZARD": 0,
+      "APP_REQUIRE_WHEEL_CALIBRATION": 0,
+      "APP_REQUIRE_STICK_CALIBRATION": 0,
+      "APP_AUTO_ARM_ON_POWERUP": 1
+    },
+    "source_files": 34,
+    "flash_bytes": 30904,
+    "ram_static_bytes": 2060,
+    "ram_reserved_bytes": 6668,
+    "ram_stack_heap_reserve_bytes": 4608,
+    "flash_limit_bytes": 63488,
+    "ram_limit_bytes": 20480,
+    "hex_sha256": "73dfaa2be8020b92218dc8e5a19e53e04758f3e08f64a519c5591c485c94def1",
+    "elf": "build/handheld/Handheld_F103.elf",
+    "compiler_warning_lines": 0
+  }
+]

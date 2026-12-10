@@ -157,6 +157,10 @@ void BspInput_Service1ms(void)
 }
 
 uint8_t BspInput_GetHeld(void) { return s_held; }
+uint8_t BspInput_StopPressed(void)
+{
+    return HAL_GPIO_ReadPin(KEY4_GPIO_Port, KEY4_Pin) == GPIO_PIN_RESET;
+}
 
 uint8_t BspInput_Pop(InputEvent_t *event)
 {

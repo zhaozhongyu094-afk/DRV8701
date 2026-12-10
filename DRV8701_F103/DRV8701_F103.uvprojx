@@ -249,7 +249,7 @@
               <IROM>
                 <Type>1</Type>
                 <StartAddress>0x8000000</StartAddress>
-                <Size>0x10000</Size>
+                <Size>0x0000F800</Size>
               </IROM>
               <XRAM>
                 <Type>0</Type>
@@ -274,7 +274,7 @@
               <OCR_RVCT4>
                 <Type>1</Type>
                 <StartAddress>0x8000000</StartAddress>
-                <Size>0x10000</Size>
+                <Size>0x0000F800</Size>
               </OCR_RVCT4>
               <OCR_RVCT5>
                 <Type>1</Type>
@@ -337,7 +337,7 @@
               <MiscControls />
               <Define>USE_HAL_DRIVER,STM32F103xB,HSE_VALUE=8000000U</Define>
               <Undefine />
-              <IncludePath>Core\Inc;App\Inc;BSP\Inc;Devices\Inc;Services\Inc;Config\Inc;Drivers\CMSIS\Core\Include;Drivers\CMSIS\Include;Drivers\CMSIS\Device\ST\STM32F1xx\Include;Drivers\STM32F1xx_HAL_Driver\Inc</IncludePath>
+              <IncludePath>Core\Inc;App\Inc;BSP\Inc;Devices\Inc;Services\Inc;Config\Inc;Drivers\CMSIS\Core\Include;Drivers\CMSIS\Include;Drivers\CMSIS\Device\ST\STM32F1xx\Include;Drivers\STM32F1xx_HAL_Driver\Inc;..\Shared</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -625,6 +625,21 @@
               <FileName>startup_stm32f103xb_keil.s</FileName>
               <FileType>2</FileType>
               <FilePath>startup\startup_stm32f103xb_keil.s</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>PairedUpgrade</GroupName>
+          <Files>
+            <File>
+              <FileName>wheel_calibration.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>Services\Src\wheel_calibration.c</FilePath>
+            </File>
+            <File>
+              <FileName>car_protocol_v2.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Shared\car_protocol_v2.c</FilePath>
             </File>
           </Files>
         </Group>

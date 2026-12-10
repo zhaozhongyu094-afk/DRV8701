@@ -1,56 +1,51 @@
 #include "adc.h"
 #include "Rocker.h"
-
-static uint16_t samples[2];
-static volatile uint8_t ready;
-static uint8_t calibrated;
-
+#include "handset_parameters.h"
+#include "car_telemetry.h"
+#include <string.h>
+static uint16_t dma[2],history[2][3];
+static volatile uint8_t ready,error;
+static volatile uint32_t completed;
+static uint32_t started,last_scan,last_sample;
+static uint8_t running,adc_ok,index,history_count,seen;
+static StickSample sample;
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *adc)
-{
-    if (adc == &hadc1) ready = 1;
-}
-
-static void StartScan(void)
-{
-    ready = 0;
-    (void)HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(void *)samples, 2);
-}
-
+{if(adc==&hadc1) {completed=HAL_GetTick();ready=1;}}
+void HAL_ADC_ErrorCallback(ADC_HandleTypeDef *adc)
+{if(adc==&hadc1) error=1;}
+static uint16_t Median(uint16_t a,uint16_t b,uint16_t c)
+{if(a>b) {uint16_t t=a;a=b;b=t;}if(b>c) {b=c;if(a>b) b=a;}return b;}
 void Rocker_Init(void)
 {
-    calibrated = (HAL_ADCEx_Calibration_Start(&hadc1) == HAL_OK);
-    if (calibrated) StartScan();
+    memset(&sample,0,sizeof(sample));ready=error=running=index=history_count=seen=0;
+    adc_ok=HAL_ADCEx_Calibration_Start(&hadc1)==HAL_OK;last_scan=HAL_GetTick()-10U;
 }
-
-/* Preserve the archived handset's two centers and five thresholds per side. */
-static uint8_t AxisCode(uint16_t adc, uint16_t first_neutral)
+void Rocker_Task(void)
 {
-    if (adc < first_neutral) {
-        if (adc <= 350) return 5;
-        if (adc <= 850) return 4;
-        if (adc <= 1250) return 3;
-        if (adc <= 1550) return 2;
-        return 1;
+    uint32_t now=HAL_GetTick();uint8_t i;
+    if(ready && running) {
+        ready=0;running=0;HAL_ADC_Stop_DMA(&hadc1);
+        if(dma[0]<=4095 && dma[1]<=4095 && !error) {
+            for(i=0;i<2;i++) history[i][index]=dma[i];
+            index=(index+1U)%3U;if(history_count<3) history_count++;
+            for(i=0;i<2;i++) sample.raw[i]=history_count==3?Median(history[i][0],history[i][1],history[i][2]):dma[i];
+            last_sample=completed;sample.sequence++;seen=1;
+        }
     }
-    if (adc <= 2150) return 0;
-    if (adc <= 2550) return 0x11;
-    if (adc <= 3000) return 0x12;
-    if (adc <= 3450) return 0x13;
-    if (adc <= 3850) return 0x14;
-    return 0x15;
+    if(error || (running && now-started>CP_ADC_AGE_MS)) {
+        HAL_ADC_Stop_DMA(&hadc1);running=ready=0;seen=0;history_count=0;error=0;
+    }
+    if(adc_ok && !running && now-last_scan>=10U) {
+        last_scan=started=now;ready=0;
+        if(HAL_ADC_Start_DMA(&hadc1,(uint32_t *)(void *)dma,2)==HAL_OK) running=1;else seen=0;
+    }
 }
-
-uint8_t Rocker_ReadPacket(uint8_t *packet)
+void Rocker_Get(StickSample *out)
 {
-    uint8_t valid = ready;
-    packet[0] = packet[1] = 0;
-    if (!calibrated) return 0;
-    if (valid) {
-        packet[0] = AxisCode(samples[0], 1851); /* PA3, steering */
-        packet[1] = AxisCode(samples[1], 1951); /* PA5, throttle */
-    } else {
-        (void)HAL_ADC_Stop_DMA(&hadc1);
-    }
-    StartScan();
-    return valid;
+    uint32_t age=HAL_GetTick()-last_sample;const StickConfig *p=HandsetParameters_Get();
+    *out=sample;out->age_ms=age>65535U?65535U:(uint16_t)age;
+    out->raw_valid=seen && age<=CP_ADC_AGE_MS && !error;
+    out->valid=out->raw_valid && HandsetParameters_InputReady(p);
+    out->throttle=out->valid?Stick_Normalize(out->raw[p->throttle_axis],p,p->throttle_axis,p->throttle_sign):0;
+    out->steering=out->valid?Stick_Normalize(out->raw[p->steer_axis],p,p->steer_axis,p->steer_sign):0;
 }

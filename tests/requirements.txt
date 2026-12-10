@@ -1,0 +1,4 @@
+# Versions used for the recorded local validation (Python 3.12).
+unicorn==2.1.4
+pyelftools==0.33
+Pillow==13.0.0

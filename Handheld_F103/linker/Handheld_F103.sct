@@ -1,0 +1,14 @@
+; Preserve two 1KiB parameter pages on the 64KiB F103C8.
+LR_IROM1 0x08000000 0x0000F800
+{
+    ER_IROM1 0x08000000 0x0000F800
+    {
+        startup_stm32f103xb.o (RESET, +First)
+        *(InRoot$$Sections)
+        .ANY (+RO)
+    }
+    RW_IRAM1 0x20000000 0x00005000
+    {
+        .ANY (+RW +ZI)
+    }
+}

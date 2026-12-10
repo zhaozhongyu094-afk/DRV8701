@@ -1,0 +1,4 @@
+PASS INA signed shunt decoding, units and atomic six-register completion
+PASS one-register service budget, complete sample replacement and stale validity
+PASS mid-sample I2C failure, 1000ms retry backoff and invalid negative bus rejection
+PASS disconnected boot retry and unsigned tick-wrap freshness

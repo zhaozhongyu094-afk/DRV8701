@@ -26,13 +26,13 @@
 /*全局变量*********************/
 
 /*发送部分*/
-uint8_t NRF24L01_TxAddress[5] = {0x11, 0x22, 0x33, 0x44, 0x55};		//发送地址，固定5字节
-#define NRF24L01_TX_PACKET_WIDTH		4							//发送数据包宽度，范围：1~32字节
+uint8_t NRF24L01_TxAddress[5] = CP_ADDRESS;		//发送地址，固定5字节
+#define NRF24L01_TX_PACKET_WIDTH		32							//发送数据包宽度，范围：1~32字节
 uint8_t NRF24L01_TxPacket[NRF24L01_TX_PACKET_WIDTH];				//发送数据包
 
 /*接收部分*/
 uint8_t NRF24L01_RxAddress[5] = CAR_TELEM_ADDRESS;		//接收通道0地址，固定5字节
-#define NRF24L01_RX_PACKET_WIDTH		4							//接收通道0数据包宽度，范围：1~32字节
+#define NRF24L01_RX_PACKET_WIDTH		32							//接收通道0数据包宽度，范围：1~32字节
 uint8_t NRF24L01_RxPacket[NRF24L01_RX_PACKET_WIDTH];				//接收数据包
 
 /**
@@ -504,7 +504,7 @@ void NRF24L01_Init(void)
 	
 	/*初始化配置一系列寄存器，寄存器值的意义需参考手册中的寄存器描述*/
 	/*以下配置通信双方必须保持一致，否则无法进行通信*/
-	NRF24L01_WriteReg(NRF24L01_CONFIG, 0x08);		//配置寄存器，不屏蔽中断，使能CRC，CRC为1字节，PWR_UP = 0，PRIM_RX = 0
+	NRF24L01_WriteReg(NRF24L01_CONFIG, 0x0C);		//配置寄存器，不屏蔽中断，使能CRC，CRC为2字节，PWR_UP = 0，PRIM_RX = 0
 	NRF24L01_WriteReg(NRF24L01_EN_AA, 0x3F);		//使能自动应答，开启接收通道0~通道5的自动应答
 	NRF24L01_WriteReg(NRF24L01_EN_RXADDR, 0x01);	//使能接收通道，只开启接收通道0
 	NRF24L01_WriteReg(NRF24L01_SETUP_AW, 0x03);		//设置地址宽度，地址宽度为5字节
@@ -541,78 +541,35 @@ void NRF24L01_Init(void)
   * 			4：发送超时，可能是设备未初始化、断路、短路或者引脚配置不正确
   * 说    明：调用此函数前，直接修改全局数组NRF24L01_TxAddress和NRF24L01_TxPacket来设置发送的地址和数据
   */
+static uint8_t s_tx_pending;
+static uint32_t s_tx_start;
+uint8_t NRF24L01_Busy(void) { return s_tx_pending; }
 uint8_t NRF24L01_Send(void)
 {
-	uint8_t Status;
-	uint8_t SendFlag;
-	uint32_t started;
-	/* Change pipe 0 between the control address and the reply address in standby. */
-	NRF24L01_W_CE(0);
-	
-	/*发送地址，设置为全局数组NRF24L01_TxAddress指定的地址，地址宽度固定为5字节*/
-	NRF24L01_WriteRegs(NRF24L01_TX_ADDR, NRF24L01_TxAddress, 5);
-	
-	/*接收通道0地址，此处必须也设置为发送地址，用于接收应答*/
-	NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0, NRF24L01_TxAddress, 5);
-	
-	/*写发送有效载荷，写入全局数组NRF24L01_TxPacket指定的数据，数据宽度为NRF24L01_TX_PACKET_WIDTH*/
-	NRF24L01_WriteTxPayload(NRF24L01_TxPacket, NRF24L01_TX_PACKET_WIDTH);
-	
-	/*发送的地址和有效载荷写入完成，进入发送模式，开始发送数据*/
-	NRF24L01_Tx();
-	
-	/* Bound a failed transmission by elapsed milliseconds. */
-	started = HAL_GetTick();
-	
-	/*循环读取状态寄存器*/
-	while (1)
-	{
-		/*读取状态寄存器，保存至Status变量*/
-		Status = NRF24L01_ReadStatus();
-		
-		if ((uint32_t)(HAL_GetTick() - started) >= 6U)
-		{
-			SendFlag = 4;			//发送超时，置标志位为4
-			NRF24L01_Init();		//发送出错，重新初始化一次设备，这样有助于设备从错误中恢复正常
-			break;					//跳出循环
-		}
-		
-		/*根据状态寄存器的值，判断发送状态*/
-		if ((Status & 0x30) == 0x30)		//状态寄存器位4（MAX_RT）和位5（TX_DS）同时为1
-		{
-			SendFlag = 3;			//状态寄存器的值不合法，置标志位为3
-			NRF24L01_Init();		//发送出错，重新初始化一次设备，这样有助于设备从错误中恢复正常
-			break;					//跳出循环
-		}
-		else if ((Status & 0x10) == 0x10)	//状态寄存器位4（MAX_RT）为1
-		{
-			SendFlag = 2;			//达到了最大重发次数仍未收到应答，置标志位为2
-			NRF24L01_Init();		//发送出错，重新初始化一次设备，这样有助于设备从错误中恢复正常
-			break;					//跳出循环
-		}
-		else if ((Status & 0x20) == 0x20)	//状态寄存器位5（TX_DS）为1
-		{
-			SendFlag = 1;			//发送成功，无错误，置标志位为1
-			break;					//跳出循环
-		}
-	}
-	
-	/*给状态寄存器的位4（MAX_RT）和位5（TX_DS）写1，清标志位*/
-	NRF24L01_WriteReg(NRF24L01_STATUS, 0x30);
-	
-	/*清空Tx FIFO的所有数据*/
-	NRF24L01_FlushTx();
-	
-	/*发送完成后，恢复接收通道0原来的地址*/
-	NRF24L01_W_CE(0);
-	/*如果发送地址和接收通道0地址设置相同，则可不执行这一句*/
-	NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0, NRF24L01_RxAddress, 5);
-	
-	/*发送完成，芯片恢复为接收模式*/
-	NRF24L01_Rx();
-		
-	/*返回发送标志位*/
-	return SendFlag;
+    if(s_tx_pending) return 0U;
+    NRF24L01_W_CE(0);
+    NRF24L01_WriteRegs(NRF24L01_TX_ADDR,NRF24L01_TxAddress,5);
+    NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0,NRF24L01_TxAddress,5);
+    NRF24L01_WriteReg(NRF24L01_STATUS,0x30);
+    NRF24L01_FlushTx();
+    NRF24L01_WriteTxPayload(NRF24L01_TxPacket,NRF24L01_TX_PACKET_WIDTH);
+    s_tx_start=HAL_GetTick(); s_tx_pending=1U;
+    NRF24L01_Tx();
+    return 1U; /* queued only; ServiceTx provides the actual ACK result */
+}
+uint8_t NRF24L01_ServiceTx(void)
+{
+    uint8_t status,result;
+    if(!s_tx_pending) return 0;
+    status=NRF24L01_ReadStatus();
+    if(!(status&0x30U) && HAL_GetTick()-s_tx_start<5U) return 0;
+    result=((status&0x30U)==0x20U)?1U:2U;
+    NRF24L01_W_CE(0);
+    NRF24L01_WriteReg(NRF24L01_STATUS,0x30);
+    NRF24L01_FlushTx();
+    NRF24L01_WriteRegs(NRF24L01_RX_ADDR_P0,NRF24L01_RxAddress,5);
+    NRF24L01_Rx(); s_tx_pending=0;
+    return result;
 }
 
 /**
@@ -627,46 +584,10 @@ uint8_t NRF24L01_Send(void)
   */
 uint8_t NRF24L01_Receive(void)
 {
-	uint8_t Status, Config;
-	uint8_t ReceiveFlag;
-	
-	/*读取状态寄存器，保存至Status变量*/
-	Status = NRF24L01_ReadStatus();
-	
-	/*读取配置寄存器，保存至Config变量*/
-	Config = NRF24L01_ReadReg(NRF24L01_CONFIG);
-	
-	/*根据配置寄存器和状态寄存器的值，判断接收状态*/
-	if ((Config & 0x02) == 0x00)		//配置寄存器位1（PWR_UP）为0
-	{
-		ReceiveFlag = 3;				//设备仍处于掉电模式，置标志位为3
-		NRF24L01_Init();				//接收出错，重新初始化一次设备，这样有助于设备从错误中恢复正常
-	}
-	else if ((Status & 0x30) == 0x30)	//状态寄存器位4（MAX_RT）和位5（TX_DS）同时为1
-	{
-		ReceiveFlag = 2;				//状态寄存器的值不合法，置标志位为2
-		NRF24L01_Init();				//接收出错，重新初始化一次设备，这样有助于设备从错误中恢复正常
-	}
-	else if ((Status & 0x40) == 0x40)	//状态寄存器位6（RX_DR）为1
-	{
-		ReceiveFlag = 1;				//接收到数据，置标志位为1
-		
-		/*读接收有效载荷，存放在全局数组NRF24L01_RxPacket中，数据宽度为NRF24L01_RX_PACKET_WIDTH*/
-		NRF24L01_ReadRxPayload(NRF24L01_RxPacket, NRF24L01_RX_PACKET_WIDTH);
-		
-		/*给状态寄存器的位6（RX_DR）写1，清标志位*/
-		NRF24L01_WriteReg(NRF24L01_STATUS, 0x40);
-
-		/*清空Rx FIFO的所有数据*/
-		NRF24L01_FlushRx();
-	}
-	else
-	{
-		ReceiveFlag = 0;				//未接收到数据，置标志位为0
-	}
-	
-	/*返回接收标志位*/
-	return ReceiveFlag;
+    if(s_tx_pending || (NRF24L01_ReadReg(NRF24L01_FIFO_STATUS)&1U)) return 0;
+    NRF24L01_ReadRxPayload(NRF24L01_RxPacket,NRF24L01_RX_PACKET_WIDTH);
+    NRF24L01_WriteReg(NRF24L01_STATUS,0x40);
+    return 1U;
 }
 
 /**
