@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "app_config.h"
 #include "panel.h"
 #include "ui.h"
 #include "ssd1306.h"
@@ -21,6 +22,9 @@ static MotorStatus_t motors[2];
 static WheelCalibrationStatus_t calibration;
 static InputEvent_t events[64];
 static unsigned head,tail,stop_count,arm_count,limit_count,cal_confirm_count,clip_count;
+static unsigned cal_begin_count,save_count,unlock_count;
+static char rendered_text[4096];
+static size_t rendered_length;
 static unsigned tx_count, tx_data_offset;
 static uint8_t tx_data[1024], fail_i2c, dirty;
 I2C_HandleTypeDef hi2c1;
@@ -43,6 +47,14 @@ HAL_StatusTypeDef HAL_I2C_IsDeviceReady(I2C_HandleTypeDef *h,uint16_t address,ui
 void UiTest_DrawText(unsigned x,unsigned y,const char *text,unsigned scale)
 {
     size_t n=text?strlen(text):0U;
+    if(n) {
+        assert(rendered_length+n+2U<=sizeof(rendered_text));
+        memcpy(rendered_text+rendered_length,text,n);rendered_length+=n;
+        rendered_text[rendered_length++]='\n';rendered_text[rendered_length]='\0';
+#if !APP_ENABLE_CALIBRATION_WIZARD
+        assert(!strstr(text,"WHEEL CAL")&&!strstr(text,"CALIBRATE WHEELS")&&!strstr(text,"ENCODER CAL"));
+#endif
+    }
     if(n && (x+(6U*n-1U)*scale>128U || y+7U*scale>64U)) {
         ++clip_count;fprintf(stderr,"CLIPPED (%u,%u)x%u %s\n",x,y,scale,text);
     }
@@ -58,9 +70,9 @@ uint8_t VehicleControl_IsCentered(void){return vehicle.throttle==0&&vehicle.stee
 ControlResult_t VehicleControl_RequestArm(void){++arm_count;vehicle.mode=VEHICLE_MODE_ARM_WAIT;return CONTROL_PENDING;}
 void VehicleControl_RequestDisarm(void){vehicle.mode=vehicle.lock_mask?VEHICLE_MODE_LOCKED:VEHICLE_MODE_STANDBY;vehicle.left_output=vehicle.right_output=0;vehicle.output_zero=1;}
 void VehicleControl_RequestStop(uint16_t reason){++stop_count;vehicle.lock_mask|=reason;VehicleControl_RequestDisarm();}
-ControlResult_t VehicleControl_RequestUnlock(void){vehicle.lock_mask=0;vehicle.mode=VEHICLE_MODE_STANDBY;return CONTROL_OK;}
+ControlResult_t VehicleControl_RequestUnlock(void){++unlock_count;if(vehicle.mode!=VEHICLE_MODE_LOCKED)return CONTROL_DENIED_MODE;vehicle.lock_mask=0;vehicle.mode=VEHICLE_MODE_STANDBY;return CONTROL_OK;}
 ControlResult_t VehicleControl_RequestLimit(uint16_t v,uint32_t rev,uint8_t remote){assert(!remote);++limit_count;if(rev!=revision)return CONTROL_REV_CONFLICT;parameters.remote_limit=v;++revision;dirty=1;return CONTROL_OK;}
-ControlResult_t VehicleControl_RequestSave(uint32_t rev){if(rev!=revision)return CONTROL_REV_CONFLICT;dirty=0;return CONTROL_OK;}
+ControlResult_t VehicleControl_RequestSave(uint32_t rev){++save_count;if(rev!=revision)return CONTROL_REV_CONFLICT;dirty=0;return CONTROL_OK;}
 uint8_t VehicleControl_CanEditConfiguration(void){return vehicle.output_zero&&!vehicle.lock_mask;}
 ControlResult_t VehicleControl_BeginMaintenance(void){if(vehicle.lock_mask)return CONTROL_DENIED_MODE;vehicle.mode=VEHICLE_MODE_MAINT;return CONTROL_OK;}
 void VehicleControl_EndMaintenance(void){if(vehicle.mode==VEHICLE_MODE_MAINT)vehicle.mode=VEHICLE_MODE_STANDBY;}
@@ -77,7 +89,7 @@ void PowerMonitor_GetStatus(PowerStatus_t *p)
     p->current_ma[0]=80;p->current_ma[1]=30;p->current_ma[2]=120;
     p->power_mw[0]=402;p->power_mw[1]=372;p->power_mw[2]=1488;
 }
-ControlResult_t WheelCalibration_Begin(void){calibration.state=CAL_SAFE;calibration.candidate=parameters;calibration.turns=5;vehicle.mode=VEHICLE_MODE_CAL;return CONTROL_OK;}
+ControlResult_t WheelCalibration_Begin(void){++cal_begin_count;calibration.state=CAL_SAFE;calibration.candidate=parameters;calibration.turns=5;vehicle.mode=VEHICLE_MODE_CAL;return CONTROL_OK;}
 void WheelCalibration_Cancel(void){calibration.state=CAL_ABORT;VehicleControl_RequestStop(VEHICLE_STOP_CAL_ABORT);}
 void WheelCalibration_Close(void){if(WheelCalibration_Active())WheelCalibration_Cancel();calibration.state=CAL_IDLE;}
 uint8_t WheelCalibration_Active(void){return calibration.state!=CAL_IDLE&&calibration.state!=CAL_DONE&&calibration.state!=CAL_ABORT;}
@@ -92,7 +104,8 @@ static void Reset(void)
     parameters.wheel[0].drive_polarity=parameters.wheel[1].drive_polarity=1;
     parameters.wheel[0].encoder_sign=parameters.wheel[1].encoder_sign=1;
     vehicle.mode=VEHICLE_MODE_STANDBY;vehicle.output_zero=1;
-    head=tail=stop_count=arm_count=limit_count=cal_confirm_count=0;dirty=0;Panel_Init();
+    head=tail=stop_count=arm_count=limit_count=cal_confirm_count=0;
+    cal_begin_count=save_count=unlock_count=0;dirty=0;Panel_Init();
 }
 static void Emit(InputEventType_t type,uint8_t key,int8_t step)
 {assert(head<64);events[head].type=type;events[head].key=key;events[head].step=step;++head;}
@@ -104,7 +117,7 @@ static void Flush(void){unsigned n=0;while(Oled_TransferPending()){unsigned befo
 static void Snapshot(const char *directory,const char *name)
 {
     char path[512];unsigned y,x;FILE *f;const uint8_t *buf;
-    Flush();tick+=100;Ui_Task100ms();buf=Oled_Framebuffer();
+    Flush();rendered_length=0;rendered_text[0]='\0';tick+=100;Ui_Task100ms();buf=Oled_Framebuffer();
     snprintf(path,sizeof(path),"%s/%s.pbm",directory,name);f=fopen(path,"wb");assert(f);
     fprintf(f,"P4\n128 64\n");
     for(y=0;y<64;++y) for(x=0;x<128;x+=8) {
@@ -127,6 +140,7 @@ static void Gestures(void)
     Emit(INPUT_DOWN,BSP_INPUT_KEY2,0);Emit(INPUT_CLICK,BSP_INPUT_KEY2,0);
     Emit(INPUT_DOWN,BSP_INPUT_EC_KEY,0);Emit(INPUT_CLICK,BSP_INPUT_EC_KEY,0);Service();
     assert(Panel_State()->page==PANEL_MOTOR&&Panel_State()->view==PANEL_BROWSE&&calibration.state==CAL_IDLE);
+#if APP_ENABLE_CALIBRATION_WIZARD
     Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_CAL_CONFIRM);
     Click(BSP_INPUT_EC_KEY);Service();assert(Panel_State()->view==PANEL_CALIBRATION&&calibration.state==CAL_SAFE);
     Click(BSP_INPUT_EC_KEY);Service();assert(calibration.state==CAL_L_READY&&cal_confirm_count==1);
@@ -134,6 +148,11 @@ static void Gestures(void)
     Click(BSP_INPUT_KEY2);assert(Panel_State()->choice==2);
     calibration.state=CAL_SAVE;calibration.applied=1;vehicle.lock_mask=VEHICLE_STOP_CAL_EXIT;Service();
     assert(calibration.state==CAL_SAVE&&Panel_State()->view==PANEL_CALIBRATION);
+#else
+    Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_ENCODERS);
+    Hold(BSP_INPUT_EC_KEY);Click(BSP_INPUT_KEY3);assert(Panel_State()->focus==0U);
+    Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_ENCODERS&&!cal_begin_count&&!cal_confirm_count);
+#endif
     Click(BSP_INPUT_KEY4);assert(stop_count&&vehicle.output_zero&&vehicle.lock_mask);
     Reset();Hold(BSP_INPUT_KEY3);assert(vehicle.mode==VEHICLE_MODE_STANDBY);
     Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_SETTINGS&&vehicle.mode==VEHICLE_MODE_MAINT);
@@ -141,13 +160,16 @@ static void Gestures(void)
     Hold(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_SETTINGS&&vehicle.mode==VEHICLE_MODE_MAINT);
     Hold(BSP_INPUT_EC_KEY);assert(vehicle.mode==VEHICLE_MODE_STANDBY&&Panel_State()->view==PANEL_BROWSE);
     Emit(INPUT_RESYNC,0,0);Service();assert(vehicle.lock_mask&VEHICLE_STOP_INPUT);
-    puts("PASS panel navigation/draft/apply/cancel, stale event rejection, calibration choices, maintenance and STOP");
+    puts("PASS panel navigation/draft/apply/cancel, stale event rejection, profile entry points, maintenance and STOP");
 }
 static void Renderer(const char *directory)
 {
     static const char *const names[]={"car","motor","pwm","power","link"};
+#if APP_ENABLE_CALIBRATION_WIZARD
     static const char *const calnames[]={"idle","safe","left_ready","left_pulse","left_settle","left_which","left_direction","right_ready","right_pulse","right_settle","right_which","right_direction","review_map","enc_left_ready","enc_left_record","enc_left_result","enc_right_ready","enc_right_record","enc_right_result","review_all","save","done","check","abort"};
-    unsigned i;char name[80];
+    char name[80];
+#endif
+    unsigned i;
     Reset();Ui_Init();vehicle.mode=VEHICLE_MODE_REMOTE;vehicle.output_zero=0;
     vehicle.left_output=250;vehicle.right_output=200;
     for(i=0;i<2;++i){motors[i].speed_valid=1;motors[i].speed_rpm=i?105:120;parameters.wheel[i].cpr=1300;parameters.wheel[i].encoder_verified=1;}
@@ -156,10 +178,12 @@ static void Renderer(const char *directory)
     Click(BSP_INPUT_KEY3);Turn(1);Snapshot(directory,"limit_draft");Hold(BSP_INPUT_EC_KEY);
     Click(BSP_INPUT_KEY2);Click(BSP_INPUT_KEY3);Click(BSP_INPUT_EC_KEY);Snapshot(directory,"encoders");Hold(BSP_INPUT_EC_KEY);
     Hold(BSP_INPUT_KEY3);Click(BSP_INPUT_EC_KEY);Snapshot(directory,"settings");Hold(BSP_INPUT_EC_KEY);
+#if APP_ENABLE_CALIBRATION_WIZARD
     Click(BSP_INPUT_EC_KEY);Click(BSP_INPUT_EC_KEY);Service();
     calibration.candidate=parameters;calibration.turns=5;calibration.left_ok=calibration.right_ok=1;
     calibration.delta[0]=6500;calibration.delta[1]=-6500;calibration.pulse_remaining_ms=350;
     for(i=1;i<sizeof(calnames)/sizeof(calnames[0]);++i){calibration.state=(WheelCalibrationState_t)i;Service();snprintf(name,sizeof(name),"cal_%02u_%s",i,calnames[i]);Snapshot(directory,name);}
+#endif
     /* Runtime worst cases: invalid RPM, negative outputs and compact overflow. */
     Reset();vehicle.left_output=-500;vehicle.right_output=1;vehicle.mode=VEHICLE_MODE_REMOTE;
     Snapshot(directory,"car_reverse");
@@ -169,6 +193,62 @@ static void Renderer(const char *directory)
     Click(BSP_INPUT_KEY2);Snapshot(directory,"motor_uncalibrated");
     assert(clip_count==0);puts("PASS all native 128x64 firmware frames fit without clipped text");
 }
+#if !APP_ENABLE_CALIBRATION_WIZARD
+static void SimpleProfile(const char *directory)
+{
+    unsigned i;
+    Reset();Snapshot(directory,"quick_standby");
+#if APP_SIMPLE_STARTUP
+    assert(strstr(rendered_text,"QUICK 1/5"));
+#endif
+    Click(BSP_INPUT_KEY2);Snapshot(directory,"quick_motor_uncalibrated");
+    assert(strstr(rendered_text,"ENC N/A")&&strstr(rendered_text,"--RPM")&&strstr(rendered_text,"> ENC INFO"));
+    for(i=0;i<3;++i){Click(BSP_INPUT_KEY3);assert(Panel_State()->focus==0U);}
+    Click(BSP_INPUT_EC_KEY);Snapshot(directory,"quick_encoders_uncalibrated");
+    assert(Panel_State()->view==PANEL_ENCODERS&&strstr(rendered_text,"READ ONLY")&&strstr(rendered_text,"CPR 0")&&strstr(rendered_text,"--RPM"));
+    assert(vehicle.mode==VEHICLE_MODE_STANDBY&&vehicle.output_zero&&!cal_begin_count);
+    Hold(BSP_INPUT_EC_KEY);Hold(BSP_INPUT_KEY3);Click(BSP_INPUT_EC_KEY);
+    assert(Panel_State()->view==PANEL_SETTINGS&&vehicle.mode==VEHICLE_MODE_MAINT);
+    Snapshot(directory,"quick_settings");
+    assert(strstr(rendered_text,"CONTROL LIMIT")&&strstr(rendered_text,"ENC INFO")&&strstr(rendered_text,"SAVE")&&strstr(rendered_text,"UNLOCK"));
+    /* Apply, save, read-only encoder information and SYSTEM remain reachable. */
+    Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_EDIT_LIMIT);
+    Turn(1);Click(BSP_INPUT_EC_KEY);assert(parameters.remote_limit==325&&dirty&&Panel_State()->view==PANEL_SETTINGS);
+    Click(BSP_INPUT_KEY2);Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_ENCODERS);
+    Hold(BSP_INPUT_EC_KEY);Click(BSP_INPUT_KEY2);Click(BSP_INPUT_EC_KEY);
+    assert(Panel_State()->view==PANEL_SAVE_CONFIRM&&!save_count);
+    Click(BSP_INPUT_EC_KEY);assert(save_count==1&&!dirty&&Panel_State()->view==PANEL_SETTINGS);
+    Click(BSP_INPUT_KEY2);Click(BSP_INPUT_EC_KEY);assert(Panel_State()->view==PANEL_UNLOCK_CONFIRM);
+    Click(BSP_INPUT_KEY1);assert(Panel_State()->view==PANEL_SETTINGS);
+    Click(BSP_INPUT_KEY2);Snapshot(directory,"quick_settings_system");assert(strstr(rendered_text,"SYSTEM"));
+    Click(BSP_INPUT_EC_KEY);Snapshot(directory,"quick_system");assert(Panel_State()->view==PANEL_SYSTEM);
+    Hold(BSP_INPUT_EC_KEY);Hold(BSP_INPUT_EC_KEY);assert(vehicle.mode==VEHICLE_MODE_STANDBY);
+    assert(!cal_begin_count&&!cal_confirm_count&&!arm_count);
+    /* Choosing UNLOCK while already unlocked must not strand MAINT behind
+     * the returned browse screen after the service rejects the request. */
+    Hold(BSP_INPUT_KEY3);Click(BSP_INPUT_EC_KEY);Click(BSP_INPUT_KEY1);
+    assert(Panel_State()->menu==3U&&vehicle.mode==VEHICLE_MODE_MAINT);
+    Click(BSP_INPUT_EC_KEY);Hold(BSP_INPUT_EC_KEY);
+    assert(unlock_count==1&&vehicle.mode==VEHICLE_MODE_STANDBY&&Panel_State()->view==PANEL_BROWSE);
+
+    /* A locked car can reach UNLOCK through settings. Opening/clicking the
+     * dialog cannot clear the lock; a fresh hold returns to browse/STANDBY. */
+    Reset();Click(BSP_INPUT_KEY4);assert(vehicle.lock_mask&&vehicle.output_zero);
+    Snapshot(directory,"quick_locked");
+    assert(strstr(rendered_text,"QUICK 1/5")&&strstr(rendered_text,"STOP LOCK"));
+    Hold(BSP_INPUT_KEY3);Click(BSP_INPUT_EC_KEY);
+    assert(Panel_State()->view==PANEL_SETTINGS&&vehicle.mode==VEHICLE_MODE_LOCKED&&vehicle.lock_mask);
+    for(i=0;i<3;++i)Click(BSP_INPUT_KEY2);
+    Click(BSP_INPUT_EC_KEY);Snapshot(directory,"quick_unlock");
+    assert(Panel_State()->view==PANEL_UNLOCK_CONFIRM&&!unlock_count&&vehicle.lock_mask);
+    Click(BSP_INPUT_EC_KEY);assert(!unlock_count&&vehicle.lock_mask);
+    Hold(BSP_INPUT_EC_KEY);
+    assert(unlock_count==1&&!vehicle.lock_mask&&vehicle.mode==VEHICLE_MODE_STANDBY&&Panel_State()->view==PANEL_BROWSE);
+    Click(BSP_INPUT_KEY2);assert(Panel_State()->page==PANEL_MOTOR&&Panel_State()->view==PANEL_BROWSE);
+    assert(!cal_begin_count&&!cal_confirm_count&&!arm_count&&clip_count==0);
+    puts("PASS SIMPLE profile: QUICK status, no wizard, invalid RPM, ordinary settings and explicit locked-menu unlock");
+}
+#endif
 static void Transfer(void)
 {
     uint8_t expected[1024];unsigned i;
@@ -182,4 +262,10 @@ static void Transfer(void)
     fail_i2c=0;puts("PASS frozen frame, true pixel y, one 32-byte bounded transfer and I2C failure invalidation");
 }
 int main(int argc,char **argv)
-{assert(argc==2);Gestures();Renderer(argv[1]);Transfer();return 0;}
+{
+    assert(argc==2);Gestures();Renderer(argv[1]);
+#if !APP_ENABLE_CALIBRATION_WIZARD
+    SimpleProfile(argv[1]);
+#endif
+    Transfer();return 0;
+}

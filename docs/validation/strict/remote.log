@@ -1,0 +1,7 @@
+PASS protocol vectors, malformed/range/reserved/sequence checks, CRC and exhaustive 12-bit joystick normalization
+PASS actual Rocker DMA: honest calibration flag, preset/strict profile, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
+PASS protocol vectors, malformed/range/reserved/sequence checks, CRC and exhaustive 12-bit joystick normalization
+PASS actual Rocker DMA: honest calibration flag, preset/strict profile, saved mapping, valid configuration, sample age, ADC errors and hardware calibration
+PASS handset actual state machine: explicit arm, stale state/ADC stop, confirmation triple, wrong session, navigation, guided first calibration
+PASS simple handset: uncalibrated preset, one startup ARM, neutral/fresh ADC/keys/watchdog gates, no restart after STOP/disarm/loss/rejection/reboot/settings
+PASS actual two-key ISR: boot hold, bounce, release click, one-shot hold, safe chord, driving chord STOP, queue overflow, stale foreground chord guard

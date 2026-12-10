@@ -22,7 +22,9 @@ typedef struct {
     MotorStatus_t wheel[2];
     AppParameters_t parameters;
     PowerStatus_t power;
+#if APP_ENABLE_CALIBRATION_WIZARD
     WheelCalibrationStatus_t calibration;
+#endif
     PanelState_t panel;
     uint32_t tick, radio_age;
     uint8_t faults, radio_seen, radio_ready;
@@ -73,7 +75,12 @@ static const char *NoticeText(PanelNotice_t notice)
     static const char *const text[] = {
         "", "APPLIED / UNSAVED", "SAVED", "DENIED / STOP FIRST", "OUT OF RANGE",
         "CHANGED / RELOAD", "SAVE ERROR / DIRTY", "CENTER STICKS", "CLEAR FAULT FIRST",
-        "CALIBRATE WHEELS", "ARM WAIT / CENTER", "DISARMED", "STOP LOCKED",
+#if APP_ENABLE_CALIBRATION_WIZARD
+        "CALIBRATE WHEELS",
+#else
+        "CHECK CONFIG",
+#endif
+        "ARM WAIT / CENTER", "DISARMED", "STOP LOCKED",
         "UNLOCKED / STANDBY", "CLEARED / UNLOCK"
     };
     return (unsigned)notice < sizeof(text)/sizeof(text[0]) ? text[notice] : "ERROR";
@@ -138,7 +145,11 @@ static void PowerFooter(const PowerStatus_t *p)
 static void Car(const UiSnapshot *s)
 {
     char text[24], percent[12];
+#if APP_SIMPLE_STARTUP
+    Header("QUICK 1/5",Mode(&s->vehicle));
+#else
     Header("CAR 1/5",Mode(&s->vehicle));
+#endif
     snprintf(text,sizeof(text),"L:M%u",(unsigned)s->parameters.wheel[0].motor_id+1U); Text(16,11,text);
     snprintf(text,sizeof(text),"R:M%u",(unsigned)s->parameters.wheel[1].motor_id+1U); Text(82,11,text);
     PwmText(text,s->vehicle.left_output); Oled_DrawLarge(4,20,text);
@@ -165,7 +176,13 @@ static void RpmText(char *out, const MotorStatus_t *m)
 }
 static const char *EncoderState(const UiSnapshot *s, unsigned wheel)
 {
-    if (!s->parameters.wheel[wheel].cpr || !s->parameters.wheel[wheel].encoder_verified) return "ENC CAL";
+    if (!s->parameters.wheel[wheel].cpr || !s->parameters.wheel[wheel].encoder_verified) {
+#if APP_ENABLE_CALIBRATION_WIZARD
+        return "ENC CAL";
+#else
+        return "ENC N/A";
+#endif
+    }
     if (s->wheel[wheel].speed_valid) return "ENC OK";
     return s->wheel[wheel].speed_age_ms > 250U ? "ENC STALE" : "ENC WAIT";
 }
@@ -182,7 +199,11 @@ static void Motor(const UiSnapshot *s)
     Text(1,45,EncoderState(s,0U));
     Text(67,45,EncoderState(s,1U));
     Oled_Line(63,10,63,52); Oled_Line(0,54,127,54);
+#if APP_ENABLE_CALIBRATION_WIZARD
     Text(0,56,s->panel.focus==0U?"> WHEEL CAL":"> ENC INFO");
+#else
+    Text(0,56,"> ENC INFO");
+#endif
     Right(128,56,"EC:OK");
 }
 static void Record(uint32_t now, int16_t left, int16_t right)
@@ -278,6 +299,7 @@ static void Selected(int y, const char *text, uint8_t selected)
 {
     Text(0,y,selected?">":" "); Text(12,y,text);
 }
+#if APP_ENABLE_CALIBRATION_WIZARD
 static void CalMap(const WheelCalibrationStatus_t *c, int y)
 {
     unsigned i;char text[24];
@@ -365,9 +387,14 @@ static void Calibration(const UiSnapshot *s)
     default:Text(0,20,"CALIBRATION IDLE");Text(0,56,"LONG EC:BACK");break;
     }
 }
+#endif
 static void Settings(const UiSnapshot *s)
 {
+#if APP_ENABLE_CALIBRATION_WIZARD
     static const char *const labels[]={"CONTROL LIMIT","WHEEL CAL","ENC INFO","SAVE","SYSTEM"};
+#else
+    static const char *const labels[]={"CONTROL LIMIT","ENC INFO","SAVE","UNLOCK","SYSTEM"};
+#endif
     unsigned i,start=s->panel.menu>3U?1U:0U;
     Header("SETTINGS",s->vehicle.lock_mask?Mode(&s->vehicle):"STOPPED");
     for(i=0;i<4U;++i) Selected(12+(int)i*10,labels[start+i],s->panel.menu==start+i);
@@ -386,8 +413,13 @@ static void Dialog(const UiSnapshot *s)
         Header("PWM WINDOW",s->vehicle.lock_mask?Mode(&s->vehicle):"DRAFT");
         snprintf(text,sizeof(text),"%u SEC",s->panel.draft_window==0U?1U:s->panel.draft_window==1U?2U:s->panel.draft_window==2U?5U:10U);
         Oled_DrawLarge(0,20,text);Text(0,43,"SCALE FIXED +/-50%");Text(0,56,"EC:APPLY LONG:CANCEL");break;
-    case PANEL_SETTINGS_CONFIRM:case PANEL_CAL_CONFIRM:
+    case PANEL_SETTINGS_CONFIRM:
+#if APP_ENABLE_CALIBRATION_WIZARD
+    case PANEL_CAL_CONFIRM:
         Header(s->panel.view==PANEL_CAL_CONFIRM?"WHEEL CAL":"SETTINGS",Mode(&s->vehicle));
+#else
+        Header("SETTINGS",Mode(&s->vehicle));
+#endif
         Text(0,12,"CENTER STICKS FIRST");Text(0,25,"STOP AND REVOKE RC?");Text(0,38,NoticeActive(s)?NoticeText(s->panel.notice):"OUTPUT MUST BE ZERO");Text(0,56,"EC:CONFIRM LONG:BACK");break;
     case PANEL_UNLOCK_CONFIRM:
         Header("UNLOCK?",Mode(&s->vehicle));Text(0,12,"CLEAR CAUSE FIRST");Text(0,25,"CENTER / RC OFFLINE");Text(0,38,"NO AUTOMATIC DRIVE");Text(0,56,"HOLD EC:OK K1:BACK");break;
@@ -408,7 +440,9 @@ static void Capture(UiSnapshot *s)
     VehicleControl_GetStatus(&s->vehicle);
     MotorControl_GetWheelStatus(0U,&s->wheel[0]);MotorControl_GetWheelStatus(1U,&s->wheel[1]);
     Parameters_GetCopy(&s->parameters);PowerMonitor_GetStatus(&s->power);
+#if APP_ENABLE_CALIBRATION_WIZARD
     WheelCalibration_GetStatus(&s->calibration);
+#endif
     s->faults=FaultManager_GetActive()|FaultManager_GetLatched();
     s->radio_seen=Communication_GetRadioAge(&s->radio_age);
     s->radio_ready=Communication_IsRadioReady();
@@ -441,8 +475,11 @@ void Ui_Task100ms(void)
     }
     if(Oled_TransferPending()) return;
     Oled_Clear();
+#if APP_ENABLE_CALIBRATION_WIZARD
     if(s.panel.view==PANEL_CALIBRATION) Calibration(&s);
-    else if(s.panel.view==PANEL_ENCODERS) Encoders(&s);
+    else
+#endif
+    if(s.panel.view==PANEL_ENCODERS) Encoders(&s);
     else if(s.panel.view==PANEL_SETTINGS) Settings(&s);
     else if(s.panel.view!=PANEL_BROWSE) Dialog(&s);
     else switch(s.panel.page) {

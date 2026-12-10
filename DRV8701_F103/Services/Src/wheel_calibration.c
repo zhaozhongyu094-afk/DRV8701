@@ -1,4 +1,5 @@
 #include "wheel_calibration.h"
+#include "app_config.h"
 #include "bsp_encoder.h"
 #include "fault_manager.h"
 #include <string.h>
@@ -54,6 +55,9 @@ uint8_t WheelCalibration_PulseAuthorized(uint8_t motor,int16_t duty)
 }
 ControlResult_t WheelCalibration_Begin(void)
 {
+#if !APP_ENABLE_CALIBRATION_WIZARD
+    return CONTROL_UNSUPPORTED;
+#else
     ControlResult_t result;
     if(WheelCalibration_Active()) return CONTROL_DENIED_MODE;
     result=VehicleControl_BeginCalibration();
@@ -64,6 +68,7 @@ ControlResult_t WheelCalibration_Begin(void)
     s_cal.state=CAL_SAFE; s_cal.turns=5;
     s_started=HAL_GetTick(); s_pulses=0; s_failures=0; s_encoder_round=0;
     return CONTROL_OK;
+#endif
 }
 static void Abort(uint8_t error)
 {

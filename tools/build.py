@@ -58,6 +58,23 @@ def build(target, cc, jobs):
     for include in includes:
         flags += ['-I', str(include)]
 
+    # Record resolved shared switches from the same preprocessor as the firmware.
+    # Native ELF tests use this evidence instead of guessing a profile from source text.
+    switches = ['APP_SIMPLE_STARTUP', 'APP_ENABLE_CALIBRATION_WIZARD',
+                'APP_REQUIRE_WHEEL_CALIBRATION', 'APP_REQUIRE_STICK_CALIBRATION',
+                'APP_AUTO_ARM_ON_POWERUP']
+    config_probe = output / 'project_switches.c'
+    probe = ['#include "project_config.h"']
+    for switch in switches:
+        probe += ['#if ' + switch, '"' + switch + '=1"', '#else',
+                  '"' + switch + '=0"', '#endif']
+    config_probe.write_text('\n'.join(probe) + '\n')
+    switch_values = {}
+    for line in run([cc, *flags, '-E', '-P', config_probe]).splitlines():
+        if line.strip().startswith('"APP_'):
+            key, value = json.loads(line.strip()).split('=')
+            switch_values[key] = int(value)
+
     def compile_one(src):
         object_name = str(src.relative_to(ROOT)).replace('/', '__').replace('\\', '__') + '.o'
         obj = output / object_name
@@ -89,6 +106,7 @@ def build(target, cc, jobs):
     static_ram = sections.get('.data', 0) + sections.get('.bss', 0)
     reserved_ram = static_ram + sections.get('._user_heap_stack', 0)
     report = {'target': target, 'compiler': run([cc, '--version']).splitlines()[0],
+              'project_switches': switch_values,
               'source_files': len(sources), 'flash_bytes': text_size + data_size,
               'ram_static_bytes': static_ram, 'ram_reserved_bytes': reserved_ram,
               'ram_stack_heap_reserve_bytes': sections.get('._user_heap_stack', 0),

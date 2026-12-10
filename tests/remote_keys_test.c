@@ -19,6 +19,8 @@ int main(void)
     init(1);run(1000);assert(!Key_GetEvents());keys=0;run(30);assert(!Key_GetEvents());press(1,80);assert(Key_GetEvents()==KEY_K1_CLICK);
     init(2);assert(Key_GetEvents()&KEY_STOP);run(1000);keys=0;run(30);assert(!Key_GetEvents());
     init(0);for(i=0;i<10;i++){keys=1;run(4);keys=0;run(4);}run(30);assert(!Key_GetEvents());
+    init(0);keys=2;assert(Key_IsHeld()==2);run(5);assert(Key_IsHeld()==2 && !Key_GetEvents());
+    run(25);keys=0;assert(Key_IsHeld()==2);run(30);assert(!Key_IsHeld());(void)Key_GetEvents();
     press(1,850);assert(Key_GetEvents()==KEY_K1_HOLD);press(2,850);assert(Key_GetEvents()==KEY_STOP);
     init(0);safe=1;press(3,1250);assert(Key_GetEvents()==KEY_CHORD);
     init(0);press(3,1250);e=Key_GetEvents();assert((e&KEY_STOP) && !(e&KEY_CHORD));

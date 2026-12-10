@@ -36,6 +36,14 @@ static uint8_t OutputsZero(void)
 {
     return BspMotor_GetOutput(MOTOR_1)==0 && BspMotor_GetOutput(MOTOR_2)==0;
 }
+static uint8_t DriveConfigurationAllowed(void)
+{
+    const AppParameters_t *p=Parameters_Get();
+    /* Quick start accepts a valid saved/default map without claiming calibration.
+     * Keep this policy identical at ARM and at the final physical-output gate. */
+    return Parameters_Validate(p) &&
+           (!APP_REQUIRE_WHEEL_CALIBRATION || p->wheel_verified);
+}
 static void Revoke(void)
 {
     s_vehicle.session=0; s_vehicle.throttle=0; s_vehicle.steering=0;
@@ -89,8 +97,8 @@ ControlResult_t VehicleControl_RequestArm(void)
     __disable_irq();
     if(FaultManager_InhibitMask()) result=CONTROL_DENIED_FAULT;
     else if(BspInput_StopPressed() || s_vehicle.lock_mask || s_vehicle.mode!=VEHICLE_MODE_STANDBY) result=CONTROL_DENIED_MODE;
-    else if(!Parameters_Validate(Parameters_Get()) || !Parameters_Get()->wheel_verified ||
-            Parameters_Get()->remote_limit==0) result=CONTROL_DENIED_CONFIG;
+    else if(!DriveConfigurationAllowed() || Parameters_Get()->remote_limit==0)
+        result=CONTROL_DENIED_CONFIG;
     else if(!VehicleControl_IsCentered() || !OutputsZero()) result=CONTROL_DENIED_CENTER;
     else {
         Revoke();
@@ -254,12 +262,16 @@ void VehicleControl_EndMaintenance(void)
 }
 ControlResult_t VehicleControl_BeginCalibration(void)
 {
+#if !APP_ENABLE_CALIBRATION_WIZARD
+    return CONTROL_UNSUPPORTED;
+#else
     if(FaultManager_InhibitMask()) return CONTROL_DENIED_FAULT;
     if(s_vehicle.lock_mask || (s_vehicle.mode!=VEHICLE_MODE_STANDBY && s_vehicle.mode!=VEHICLE_MODE_MAINT))
         return CONTROL_DENIED_MODE;
     if(!OutputsZero() || !VehicleControl_IsCentered()) return CONTROL_DENIED_CENTER;
     Revoke(); s_vehicle.mode=VEHICLE_MODE_CAL;
     return CONTROL_OK;
+#endif
 }
 ControlResult_t VehicleControl_CalibrationPulse(uint8_t motor,int16_t duty)
 {
@@ -291,7 +303,7 @@ uint8_t VehicleControl_OutputAllowed(uint8_t motor)
 {
     if(motor>1 || BspInput_StopPressed() || s_vehicle.lock_mask || FaultManager_InhibitMask()) return 0;
     if(s_vehicle.mode==VEHICLE_MODE_REMOTE)
-        return s_vehicle.session!=0 && Parameters_Get()->wheel_verified &&
+        return s_vehicle.session!=0 && DriveConfigurationAllowed() &&
                HAL_GetTick()-s_last_drive_ms<APP_VEHICLE_REMOTE_TIMEOUT_MS;
     return s_vehicle.mode==VEHICLE_MODE_CAL && s_pulse_active && motor==s_pulse_motor &&
            HAL_GetTick()-s_pulse_started<CAL_PULSE_MS;

@@ -45,7 +45,7 @@ void Rocker_Get(StickSample *out)
     uint32_t age=HAL_GetTick()-last_sample;const StickConfig *p=HandsetParameters_Get();
     *out=sample;out->age_ms=age>65535U?65535U:(uint16_t)age;
     out->raw_valid=seen && age<=CP_ADC_AGE_MS && !error;
-    out->valid=out->raw_valid && p->cal_valid && HandsetParameters_Validate(p);
+    out->valid=out->raw_valid && HandsetParameters_InputReady(p);
     out->throttle=out->valid?Stick_Normalize(out->raw[p->throttle_axis],p,p->throttle_axis,p->throttle_sign):0;
     out->steering=out->valid?Stick_Normalize(out->raw[p->steer_axis],p,p->steer_axis,p->steer_sign):0;
 }

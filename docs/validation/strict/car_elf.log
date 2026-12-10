@@ -1,0 +1,7 @@
+PASS ARM ELF: held-boot K4, explicit unlock, configured calibration gate, removed CLI bypasses
+PASS ARM ELF: startup fault filter inhibits output; later nFAULT immediately locks both wheels
+PASS ARM ELF: configured startup + V2 ARM/neutral/drive, read-only page navigation, K4 chord without foreground
+PASS ARM ELF: stalled foreground locks on independent 1ms deadline; no simple unlock
+PASS ARM ELF: POLL is not a drive heartbeat; reconnect/stale session cannot restart
+PASS ARM ELF: protocol STOP latches output zero; subsequent DRIVE cannot regain authority
+All linked firmware integration checks passed (virtual peripherals; hardware acceptance still required).

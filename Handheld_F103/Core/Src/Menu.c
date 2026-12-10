@@ -17,6 +17,7 @@ static uint8_t ack_window[100],ack_index,ack_count,ack_sum,tx_window_count;
 static uint16_t tx_rate,draft_limit;
 static uint32_t last_tx,last_draw,rate_tick,active_session,armed_sample;
 static uint8_t arm_requested,stop_confirmed,stop_result;
+static uint8_t auto_arm_pending;
 static uint32_t stop_started;
 static const char *message="WAIT CAR";
 static StickSample stick;
@@ -42,15 +43,39 @@ static struct {uint32_t seq,started,sum[2];uint16_t min[2],max[2],count,mean[2];
 
 static uint8_t Fresh(uint8_t i,uint32_t age)
 {return (car.seen&(1U<<i)) && HAL_GetTick()-car.received[i]<=age;}
-static uint8_t Centered(void) {return stick.valid && !stick.throttle && !stick.steering;}
+static uint8_t Centered(void)
+{return stick.valid && stick.raw_valid && stick.age_ms<=CP_ADC_AGE_MS && !stick.throttle && !stick.steering;}
+static const char *InputProblem(void)
+{
+    if(!stick.raw_valid) return "ADC ERROR";
+    if(!HandsetParameters_Validate(HandsetParameters_Get())) return "STICK CFG ERROR";
+    return APP_REQUIRE_STICK_CALIBRATION?"CAL REQUIRED":"INPUT ERROR";
+}
+static const uint8_t settings_items[]={
+#if APP_ENABLE_CALIBRATION_WIZARD
+    0,
+#endif
+    1,2,3,4,5,6
+};
+static uint8_t SettingsCount(void)
+{
+#if APP_ENABLE_CALIBRATION_WIZARD && APP_REQUIRE_STICK_CALIBRATION
+    if(!HandsetParameters_Get()->cal_valid) return 1;
+#endif
+    return (uint8_t)sizeof(settings_items);
+}
 static uint8_t SafeSettings(void)
 {
     return Fresh(0,CP_STATE_AGE_MS) && car.mode==CP_STANDBY && !car.locks && !car.fault &&
       (car.status&CP_STATUS_OUTPUT_ZERO) && !active_session && !txn.type &&
-      state!=H_STOP_PENDING && ((screen==3U && stick.raw_valid) || Centered() || (!HandsetParameters_Get()->cal_valid && stick.raw_valid));
+      state!=H_STOP_PENDING && ((screen==3U && stick.raw_valid) || Centered() ||
+      (APP_REQUIRE_STICK_CALIBRATION && !HandsetParameters_Get()->cal_valid && stick.raw_valid));
 }
 static void StartRequest(uint8_t type,uint16_t value)
 {
+    /* A startup opportunity is consumed before any driving/stop transaction.
+     * It is never restored by a rejection, unlock, reconnect or mode change. */
+    if(type==CP_ARM || type==CP_STOP || type==CP_DISARM) auto_arm_pending=0;
     if(type==CP_ARM && !watchdog_ready) {message="WATCHDOG ERROR";return;}
     if(type!=CP_STOP && type!=CP_DISARM && txn.type) return;
     memset(&txn,0,sizeof(txn));txn.type=type;txn.seq=++txseq[type];txn.started=HAL_GetTick();
@@ -62,6 +87,7 @@ static void StartRequest(uint8_t type,uint16_t value)
 }
 static void InvalidatePeer(void)
 {
+    if(car.boot) auto_arm_pending=0; /* first discovery is the only exception */
     active_session=0;arm_requested=0;car.seen=0;rxseen=0;memset(rxseq,0,sizeof(rxseq));
     screen=edit=cal_step=0;
     if(state==H_STOP_PENDING) StartRequest(CP_STOP,0);
@@ -75,18 +101,20 @@ static void OnState(const CpFrame *f,uint32_t now)
     car.session=f->session;car.received[0]=now;car.seen|=1;
     if(old_session!=car.session) car.seen&=1U; /* wheel/power snapshots belong to old authorization */
     if(state==H_STOP_PENDING) return;
-    if(car.locks || car.fault || car.mode==CP_LOCKED) {state=H_LOCKED;active_session=0;arm_requested=0;screen=0;message=stop_confirmed?"STOP CONFIRMED":"CHECK CAR";return;}
+    if(car.locks || car.fault || car.mode==CP_LOCKED) {auto_arm_pending=0;state=H_LOCKED;active_session=0;arm_requested=0;screen=0;message=stop_confirmed?"STOP CONFIRMED":"CHECK CAR";return;}
     if(car.mode==CP_MAINT || car.mode==CP_CAL || car.mode==CP_BOOT) {
+        if(car.mode!=CP_BOOT) auto_arm_pending=0;
         state=H_WAIT;active_session=0;arm_requested=0;screen=0;message="CAR MAINT";return;
     }
     if(car.mode==CP_STANDBY) {
         active_session=0;
         if(txn.type!=CP_ARM) arm_requested=0;
         if(!screen && state!=H_DISARM_PENDING && txn.type!=CP_ARM) state=H_STANDBY;
-        if(!txn.type && !screen) message=!watchdog_ready?"WATCHDOG ERROR":stick.valid?"NOT ARMED":"CAL REQUIRED";
+        if(!txn.type && !screen) message=!watchdog_ready?"WATCHDOG ERROR":stick.valid?"NOT ARMED":InputProblem();
         return;
     }
     if(car.mode==CP_ARM_WAIT && car.session && !screen && stick.valid && watchdog_ready && state!=H_DISARM_PENDING) {
+        auto_arm_pending=0; /* a local car ARM also consumes the startup chance */
         /* Local car ARM is an explicit physical action too. An active old session
          * may never silently switch to a new one. */
         if(active_session && active_session!=car.session) {StartRequest(CP_STOP,0);return;}
@@ -196,6 +224,7 @@ static void Keys(uint8_t ev)
     if(ev&(KEY_STOP|KEY_OVERFLOW)) {StartRequest(CP_STOP,0);return;}
     if(ev&KEY_CHORD) {
         if(!safe) return;
+        auto_arm_pending=0;
         if(screen) {screen=0;state=H_STANDBY;edit=cal_step=0;message="NOT ARMED";}
         else {screen=1;selection=0;state=H_SETTINGS;message="SAFE SETTINGS";}
         return;
@@ -204,25 +233,27 @@ static void Keys(uint8_t ev)
         if(ev&KEY_K1_CLICK) page=(page+2U)%3U;
         if(ev&KEY_K2_CLICK) page=(page+1U)%3U;
         if(ev&KEY_K1_HOLD) {
+            auto_arm_pending=0;
             if(page) {message="USE DRIVE PAGE";return;}
             if(state==H_ARMED || state==H_ARM_WAIT) {StartRequest(CP_DISARM,0);return;}
             /* K1 is necessarily held here; only K2 must be released. */
             if(state==H_STANDBY && SafeSettings() && Centered() && !(Key_IsHeld()&2U)) StartRequest(CP_ARM,0);
-            else message=stick.valid?"CHECK CAR / CENTER":"CAL REQUIRED";
+            else message=stick.valid?"CHECK CAR / CENTER":InputProblem();
         }
         return;
     }
     if(!safe) return;
     if(screen==1) {
-        uint8_t max=HandsetParameters_Get()->cal_valid?7:1;
+        uint8_t max=SettingsCount(),item;
         if(ev&KEY_K1_CLICK) selection=(selection+max-1U)%max;
         if(ev&KEY_K2_CLICK) selection=(selection+1U)%max;
         if(ev&KEY_K1_HOLD) {
-            if(selection==0) {draft=*HandsetParameters_Get();draft.cal_valid=0;screen=3;cal_step=0;state=H_STICK_CAL;WindowReset();}
-            else if(selection==1 || selection==2 || selection==3) {draft=*HandsetParameters_Get();draft_limit=car.limit;screen=2;edit=selection;}
-            else if(selection==4) {screen=0;page=2;state=H_STANDBY;}
-            else if(selection==5) {message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";screen=4;}
-            else {screen=5;message="RESET CALIBRATION?";}
+            item=settings_items[selection];
+            if(item==0) {draft=*HandsetParameters_Get();draft.cal_valid=0;screen=3;cal_step=0;state=H_STICK_CAL;WindowReset();}
+            else if(item==1 || item==2 || item==3) {draft=*HandsetParameters_Get();draft_limit=car.limit;screen=2;edit=item;}
+            else if(item==4) {screen=0;page=2;state=H_STANDBY;}
+            else if(item==5) {message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";screen=4;}
+            else {screen=5;message=APP_REQUIRE_STICK_CALIBRATION?"RESET CALIBRATION?":"RESET SETTINGS?";}
         }
     } else if(screen==2) {
         int16_t step=(ev&KEY_K2_CLICK)?1:(ev&KEY_K1_CLICK)?-1:0;
@@ -238,7 +269,15 @@ static void Keys(uint8_t ev)
         if(edit==3 && !strcmp(message,"APPLIED / UNSAVED")) StartRequest(CP_LIMIT_SAVE,0);
         else if(!strcmp(message,"APPLIED / UNSAVED")) message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";
         else {screen=1;edit=0;}
-    } else if(screen==5 && (ev&KEY_K1_HOLD)) {HandsetParameters_Defaults(&p);HandsetParameters_Apply(&p);message="CAL REQUIRED / RAM";screen=1;selection=0;}
+    } else if(screen==5 && (ev&KEY_K1_HOLD)) {HandsetParameters_Defaults(&p);HandsetParameters_Apply(&p);message=APP_REQUIRE_STICK_CALIBRATION?"CAL REQUIRED / RAM":"PRESET / UNSAVED";screen=1;selection=0;}
+}
+static void AutoArm(void)
+{
+    /* Only the initial standby may make this request. Real ARM_WAIT, fresh
+     * neutral frames and the car-issued session remain mandatory. */
+    if(auto_arm_pending && state==H_STANDBY && !screen && !txn.type && !active_session &&
+       car.boot && !car.session && car.limit && watchdog_ready && !Key_IsHeld() &&
+       SafeSettings() && Centered()) StartRequest(CP_ARM,0);
 }
 static void Send(uint32_t now)
 {
@@ -274,7 +313,7 @@ static void Modal(HandsetView *v)
     uint8_t i,start;v->modal=1;strcpy(v->footer,"K1 HOLD:OK BOTH:BACK");
     if(screen==1) {
         strcpy(v->title,"SETTINGS");start=selection>3?selection-3:0;
-        for(i=0;i<4 && start+i<(HandsetParameters_Get()->cal_valid?7:1);i++) snprintf(v->lines[i],22,"%c%s",start+i==selection?'>':' ',names[start+i]);
+        for(i=0;i<4 && start+i<SettingsCount();i++) snprintf(v->lines[i],22,"%c%s",start+i==selection?'>':' ',names[settings_items[start+i]]);
         snprintf(v->lines[4],22,"%s",message);
     } else if(screen==2) {
         strcpy(v->title,names[edit]);strcpy(v->lines[0],"DRAFT / NOT APPLIED");
@@ -298,6 +337,7 @@ void Handset_Init(void)
     memset(&car,0,sizeof(car));memset(&txn,0,sizeof(txn));memset(rxseq,0,sizeof(rxseq));memset(txseq,0,sizeof(txseq));
     HandsetParameters_Init();Rocker_Init();boot=BootSession_Next(0x484E4432UL);
     state=H_WAIT;page=screen=selection=edit=cal_step=rxseen=0;active_session=0;lcd_row=8;
+    arm_requested=stop_confirmed=stop_result=0;auto_arm_pending=APP_AUTO_ARM_ON_POWERUP;
     last_tx=HAL_GetTick()-25U;last_draw=HAL_GetTick()-100U;rate_tick=HAL_GetTick();
     NRF24L01_FlushRx();NRF24L01_FlushTx();
     WatchdogInit();
@@ -325,10 +365,14 @@ void Handset_Task(void)
     if(screen && (!Fresh(0,CP_STATE_AGE_MS) || car.mode!=CP_STANDBY || car.locks || car.fault || !(car.status&CP_STATUS_OUTPUT_ZERO))) {
         screen=0;active_session=0;state=H_WAIT;message="SETTINGS CANCELLED";
     }
-    if(!Fresh(0,CP_STATE_AGE_MS) && state!=H_STOP_PENDING && state!=H_DISARM_PENDING) {state=H_WAIT;active_session=0;message="STATE STALE";}
-    if(!watchdog_ready && state!=H_STOP_PENDING) {state=H_LOCKED;active_session=0;message="WATCHDOG ERROR";}
+    if(!Fresh(0,CP_STATE_AGE_MS) && state!=H_STOP_PENDING && state!=H_DISARM_PENDING) {
+        if(car.seen&1U) auto_arm_pending=0;
+        state=H_WAIT;active_session=0;message="STATE STALE";
+    }
+    if(!watchdog_ready && state!=H_STOP_PENDING) {auto_arm_pending=0;state=H_LOCKED;active_session=0;message="WATCHDOG ERROR";}
     Key_SetChordAllowed(SafeSettings());ev=Key_GetEvents();Keys(ev);
     if(screen==3) WindowSample();
+    AutoArm(); /* keys, especially STOP, are processed first */
     Send(now);
     if(now-rate_tick>=1000U) {tx_rate=(uint16_t)((uint32_t)tx_window_count*1000U/(now-rate_tick));tx_window_count=0;rate_tick=now;}
     if(lcd_row==8 && now-last_draw>=100U) {

@@ -16,7 +16,7 @@ uint32_t HAL_GetTick(void) {return tick;}
 uint32_t __get_PRIMASK(void) {return 0;}
 void __disable_irq(void) {}
 void __enable_irq(void) {}
-void HandsetParameters_Init(void) {HandsetParameters_Defaults(&config);config.cal_valid=1;}
+void HandsetParameters_Init(void) {HandsetParameters_Defaults(&config);config.cal_valid=APP_REQUIRE_STICK_CALIBRATION?1:0;}
 const StickConfig *HandsetParameters_Get(void) {return &config;}
 uint8_t HandsetParameters_Apply(const StickConfig *p) {if(!HandsetParameters_Validate(p)) return 0;config=*p;return 1;}
 uint8_t HandsetParameters_Save(void) {return 1;}
@@ -39,11 +39,11 @@ void Dashboard_Draw(const HandsetView *v,uint32_t now)
 static void incoming_frame(CpFrame *f)
 {f->seq=++reply_seq[f->type-CP_HELLO_RSP];Cp_Encode(incoming[in_head++%8],f);Receive(tick);}
 static void state_frame(uint8_t mode,uint32_t session,uint16_t status)
-{CpFrame f;Cp_Init(&f,CP_STATE,2002,1001,1,session);f.payload[0]=mode;Cp_Put16(f.payload+1,mode==CP_LOCKED?2:0);Cp_Put16(f.payload+4,300);Cp_Put32(f.payload+6,1);Cp_Put16(f.payload+10,status);incoming_frame(&f);}
+{CpFrame f;Cp_Init(&f,CP_STATE,car.boot?car.boot:2002,1001,1,session);f.payload[0]=mode;Cp_Put16(f.payload+1,mode==CP_LOCKED?2:0);Cp_Put16(f.payload+4,300);Cp_Put32(f.payload+6,1);Cp_Put16(f.payload+10,status);incoming_frame(&f);}
 static void wheels(int16_t l,int16_t r)
-{CpFrame f;Cp_Init(&f,CP_WHEELS,2002,1001,1,car.session);Cp_Put16(f.payload,(uint16_t)l);Cp_Put16(f.payload+2,(uint16_t)r);incoming_frame(&f);}
+{CpFrame f;Cp_Init(&f,CP_WHEELS,car.boot?car.boot:2002,1001,1,car.session);Cp_Put16(f.payload,(uint16_t)l);Cp_Put16(f.payload+2,(uint16_t)r);incoming_frame(&f);}
 static void result(uint8_t type,uint32_t sequence,uint8_t r)
-{CpFrame f;Cp_Init(&f,CP_RESULT,2002,1001,1,car.session);f.payload[0]=type;f.payload[1]=r;Cp_Put32(f.payload+2,sequence);Cp_Put32(f.payload+6,1);Cp_Put16(f.payload+10,300);incoming_frame(&f);}
+{CpFrame f;Cp_Init(&f,CP_RESULT,car.boot?car.boot:2002,1001,1,car.session);f.payload[0]=type;f.payload[1]=r;Cp_Put32(f.payload+2,sequence);Cp_Put32(f.payload+6,1);Cp_Put16(f.payload+10,300);incoming_frame(&f);}
 static void run(uint32_t ms) {tick+=ms;input.sequence++;Handset_Task();}
 static void setup(void)
 {
@@ -51,6 +51,7 @@ static void setup(void)
     Cp_Init(&f,CP_HELLO_RSP,2002,1001,1,0);Cp_Put32(f.payload,CP_CAPABILITIES);Cp_Put16(f.payload+4,500);incoming_frame(&f);
     state_frame(CP_STANDBY,0,CP_STATUS_WHEEL_VERIFIED|CP_STATUS_OUTPUT_ZERO);assert(state==H_STANDBY);
 }
+#ifndef REMOTE_MENU_HARNESS_ONLY
 static void arm(void)
 {
     held=1;Keys(KEY_K1_HOLD);held=0;assert(txn.type==CP_ARM);assert(state==H_ARM_WAIT);
@@ -107,3 +108,4 @@ static void calibration(void)
 }
 int main(void)
 {normal_and_stale();unsafe_state();peer_restart_during_stop();calibration();puts("PASS handset actual state machine: explicit arm, stale state/ADC stop, confirmation triple, wrong session, navigation, guided first calibration");return 0;}
+#endif

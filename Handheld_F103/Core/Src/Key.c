@@ -52,4 +52,5 @@ uint8_t Key_GetEvents(void)
     if(!irq) __enable_irq();
     return e;
 }
-uint8_t Key_IsHeld(void) {return stable;}
+/* A new physical press inhibits permission before its debounce completes. */
+uint8_t Key_IsHeld(void) {return (uint8_t)(stable|ReadKeys());}

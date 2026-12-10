@@ -1,6 +1,8 @@
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
+#include "project_config.h"
+
 #define APP_FEATURE_OLED                 1U
 #define APP_FEATURE_INA3221              1U
 #define APP_FEATURE_NRF24L01             1U
@@ -11,9 +13,10 @@
 #define APP_MOTOR_RAMP_STEP_PERMILLE     10U
 #define APP_MOTOR_REVERSE_DEADTIME_MS    100U
 
-/* v2 receives calibrated logical throttle/steering from the handset.
- * These wheel values are unverified defaults only. The on-device guided
- * calibration produces the runtime motor mapping and forward polarity. */
+/* v2 receives logical throttle/steering from the handset.
+ * Saved wheel parameters take priority over these default mapping macros.
+ * Quick start permits these unverified defaults; commissioning mode requires
+ * the on-device guided calibration before driving. */
 #define APP_VEHICLE_LEFT_MOTOR           0U
 #define APP_VEHICLE_RIGHT_MOTOR          1U
 #define APP_VEHICLE_LEFT_POLARITY        1

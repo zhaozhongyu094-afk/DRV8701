@@ -1,5 +1,10 @@
-PASS paired ARM ELFs: discovery -> standby; uncalibrated remote cannot ARM; long K1 + fresh neutral authorizes both ends
+PASS paired ARM ELFs: automatic initial ARM under configured calibration policy, honest flags and no boot motion
 PASS paired ARM ELFs: continuous ADC -> differential outputs, page navigation, long K2 STOP with matching RESULT + zero/lock snapshots
+PASS paired ARM ELFs: STOP then local unlock does not reuse the one-time automatic ARM
 PASS paired ARM ELFs: stalled ADC acquisition inhibits remote driving and stops the car
 PASS paired ARM ELFs: disconnected STOP remains unconfirmed; car expires driving; reconnect never resumes motion
+PASS paired ARM ELFs: deflected power-up cannot ARM; returning to neutral permits initial startup
+PASS paired ARM ELFs: missing initial ADC samples cannot trigger automatic ARM
+PASS paired ARM ELFs: STOP held through initial connection prevents automatic ARM
+PASS paired ARM ELFs: manual DISARM stays disarmed; explicit K1 can re-arm later
 All paired virtual-link checks passed; real RF/ADC/electrical timing remain bench tests.

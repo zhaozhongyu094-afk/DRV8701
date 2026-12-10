@@ -1,0 +1,109 @@
+{
+  "started_utc": "2026-12-10T05:21:43.648893+00:00",
+  "source_sha256": "efbbc5301cbdd33b16ef71eda1d027bcd12dc8a4b18ec3def6a3cc017e48a4a9",
+  "passed": true,
+  "scope": "host actual-source tests and linked ARM code with simulated peripherals; no physical board",
+  "stages": [
+    {
+      "name": "build",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 2.803,
+      "log": "build.log"
+    },
+    {
+      "name": "control",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 1.271,
+      "log": "control.log"
+    },
+    {
+      "name": "remote",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 1.326,
+      "log": "remote.log"
+    },
+    {
+      "name": "ui",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 1.376,
+      "log": "ui.log"
+    },
+    {
+      "name": "power",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.219,
+      "log": "power.log"
+    },
+    {
+      "name": "layout",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.162,
+      "log": "layout.log"
+    },
+    {
+      "name": "car_elf",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 0.757,
+      "log": "car_elf.log"
+    },
+    {
+      "name": "paired_elf",
+      "passed": true,
+      "exit_code": 0,
+      "seconds": 2.344,
+      "log": "paired_elf.log"
+    }
+  ],
+  "finished_utc": "2026-12-10T05:21:53.941647+00:00",
+  "builds": [
+    {
+      "target": "car",
+      "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+      "project_switches": {
+        "APP_SIMPLE_STARTUP": 0,
+        "APP_ENABLE_CALIBRATION_WIZARD": 1,
+        "APP_REQUIRE_WHEEL_CALIBRATION": 1,
+        "APP_REQUIRE_STICK_CALIBRATION": 1,
+        "APP_AUTO_ARM_ON_POWERUP": 0
+      },
+      "source_files": 39,
+      "flash_bytes": 46292,
+      "ram_static_bytes": 5248,
+      "ram_reserved_bytes": 9860,
+      "ram_stack_heap_reserve_bytes": 4612,
+      "flash_limit_bytes": 63488,
+      "ram_limit_bytes": 20480,
+      "hex_sha256": "7bcd0fc020afd99e2bdd100daf72900863d1fc15fbc602c78de62044c9a0bbfe",
+      "elf": "build/car/DRV8701_F103.elf",
+      "warnings": ""
+    },
+    {
+      "target": "handheld",
+      "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+      "project_switches": {
+        "APP_SIMPLE_STARTUP": 0,
+        "APP_ENABLE_CALIBRATION_WIZARD": 1,
+        "APP_REQUIRE_WHEEL_CALIBRATION": 1,
+        "APP_REQUIRE_STICK_CALIBRATION": 1,
+        "APP_AUTO_ARM_ON_POWERUP": 0
+      },
+      "source_files": 34,
+      "flash_bytes": 30364,
+      "ram_static_bytes": 2052,
+      "ram_reserved_bytes": 6660,
+      "ram_stack_heap_reserve_bytes": 4608,
+      "flash_limit_bytes": 63488,
+      "ram_limit_bytes": 20480,
+      "hex_sha256": "82284ba12240887b32ad16b44b8ee357d381156e12780845ae728662cc018cce",
+      "elf": "build/handheld/Handheld_F103.elf",
+      "warnings": ""
+    }
+  ]
+}

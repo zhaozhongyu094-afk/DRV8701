@@ -8,3 +8,8 @@ PASS Flash sequence wrap and exact revision matching including UINT32_MAX
 PASS legacy polarity migration retains old page and never invents verification
 PASS tick wrap/aborted calibration has no partial apply
 All control tests passed.
+PASS quick defaults/saved map/physical polarity/limits without fabricated wheel or RPM verification
+PASS quick neutral/ADC/range/session/replay rejection and independent 500 ms expiry remain enforced
+PASS quick STOP/raw K4/either driver fault still inhibit both wheels and never self-unlock
+PASS quick wizard disabled/no fake flags/zero limit/structural validation at ARM and final gate
+All default quick-start control tests passed.

@@ -7,6 +7,7 @@ HAL calls are deterministic stubs: this is NOT an electrical or RF range test.
 from pathlib import Path
 import argparse
 import ctypes
+import json
 import struct
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
@@ -20,6 +21,9 @@ ARG=(UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3)
 SCRATCH=0x20004300
 RETURN=0x10000000
 
+def build_switches(path):
+    return json.loads((path.parent/'build_report.json').read_text())['project_switches']
+
 class Vehicle(ctypes.LittleEndianStructure):
     _fields_=[('mode',ctypes.c_uint32),('throttle',ctypes.c_int16),('steering',ctypes.c_int16),
               ('left',ctypes.c_int16),('right',ctypes.c_int16),('limit',ctypes.c_uint16),
@@ -29,6 +33,7 @@ class Vehicle(ctypes.LittleEndianStructure):
 
 class Board:
     def __init__(self,path,held=None,fault=False):
+        self.switches=build_switches(path)
         self.uc=Uc(UC_ARCH_ARM,UC_MODE_THUMB|UC_MODE_MCLASS)
         self.time=0;self.rf=[];self.tx=[];self.serial=[]
         for addr,size in [(0x08000000,0x10000),(0x20000000,0x5000),(0x40000000,0x24000),
@@ -115,6 +120,14 @@ class Board:
         return self.word(SCRATCH)
     def commission(self):
         self.run(300)
+        if not self.switches['APP_ENABLE_CALIBRATION_WIZARD']:
+            # Disabled, unreferenced entry points may be removed by --gc-sections.
+            # Host actual-source tests also call both APIs and require UNSUPPORTED.
+            for entry in ('WheelCalibration_Begin','VehicleControl_BeginCalibration'):
+                if entry in self.symbol:
+                    assert self.call(entry)==9
+            assert self.status().mode==1 and not self.status().verified and self.zero()
+            return
         assert self.call('WheelCalibration_Begin')==0
         assert self.call('VehicleControl_CalibrationPulse',0,100)!=0 # no CAL_SAFE bypass
         assert self.call('WheelCalibration_Confirm',0)==0
@@ -166,10 +179,13 @@ def main():
     b=Board(path,held=K4);b.run(35,False)
     assert b.zero() and b.status().locks&1
     b.pin(*K4,True);b.run(300);assert b.call('VehicleControl_RequestUnlock')==0
-    assert b.call('VehicleControl_RequestArm')==5 # no false wheel verification
+    expected=5 if b.switches['APP_REQUIRE_WHEEL_CALIBRATION'] else 1
+    assert b.call('VehicleControl_RequestArm')==expected
+    assert not b.status().verified and b.zero() # permitting defaults never fabricates calibration
+    b.call('VehicleControl_RequestDisarm')
     for line in ('M1 RUN','M2 DUTY 300','DRIVE 1000 0'):
         assert 'UNSUPPORTED' in b.cli(line) and b.zero()
-    print('PASS ARM ELF: held-boot K4, explicit unlock, uncalibrated ARM denial, removed CLI bypasses')
+    print('PASS ARM ELF: held-boot K4, explicit unlock, configured calibration gate, removed CLI bypasses')
     b=Board(path,fault=True);b.run(100);assert b.zero() and b.status().locks==0
     b.pin(B,3,True);b.run(200);assert b.status().locks==0
     b.pin(B,3,False);b.call('App_FaultInputChanged',1<<3);assert b.zero() and b.status().locks&4
@@ -181,7 +197,7 @@ def main():
     b.pin(*K1,False);b.pin(*K4,False);b.run(1,False)
     assert b.zero()
     b.run(30,False);assert b.status().locks&1
-    print('PASS ARM ELF: full guided commissioning + V2 ARM/neutral/drive, read-only page navigation, K4 chord without foreground')
+    print('PASS ARM ELF: configured startup + V2 ARM/neutral/drive, read-only page navigation, K4 chord without foreground')
     b=Board(path);session=b.driving();b.run(60,False)
     assert b.zero() and b.status().locks&0x10 and b.call('VehicleControl_RequestUnlock')!=0
     print('PASS ARM ELF: stalled foreground locks on independent 1ms deadline; no simple unlock')

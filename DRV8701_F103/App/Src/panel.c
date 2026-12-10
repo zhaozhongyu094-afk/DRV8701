@@ -107,6 +107,7 @@ static void AdjustLimit(int step)
     if (draft > (int32_t)APP_MOTOR_MAX_DUTY_PERMILLE) draft = APP_MOTOR_MAX_DUTY_PERMILLE;
     s_panel.draft_limit = (uint16_t)draft;
 }
+#if APP_ENABLE_CALIBRATION_WIZARD
 static uint8_t Choices(WheelCalibrationState_t state)
 {
     if (state == CAL_L_WHICH || state == CAL_R_WHICH) return 5U;
@@ -146,6 +147,7 @@ static void CalEvent(const InputEvent_t *e)
         }
     }
 }
+#endif
 static void ConfirmMain(void)
 {
     VehicleStatus_t v;
@@ -160,7 +162,11 @@ static void ConfirmMain(void)
             Context();
         }
     } else if (s_panel.page == PANEL_MOTOR) {
+#if APP_ENABLE_CALIBRATION_WIZARD
         Open(s_panel.focus == 0U ? PANEL_CAL_CONFIRM : PANEL_ENCODERS);
+#else
+        Open(PANEL_ENCODERS);
+#endif
     } else if (s_panel.page == PANEL_PWM && s_panel.focus) {
         s_panel.draft_window = s_panel.window_index;
         Open(PANEL_EDIT_WINDOW);
@@ -186,15 +192,30 @@ static void ConfirmView(void)
         Open(PANEL_BROWSE);
         break;
     case PANEL_SETTINGS_CONFIRM:
+#if APP_ENABLE_CALIBRATION_WIZARD
     case PANEL_CAL_CONFIRM:
+#endif
         if ((v.mode == VEHICLE_MODE_REMOTE || v.mode == VEHICLE_MODE_ARM_WAIT) &&
             !VehicleControl_IsCentered()) { Notice(PANEL_NOTICE_CENTER); break; }
         VehicleControl_RequestDisarm();
+#if APP_ENABLE_CALIBRATION_WIZARD
         if (s_panel.view == PANEL_CAL_CONFIRM) {
             r = WheelCalibration_Begin();
             if (r == CONTROL_OK) { s_from_settings = 0U; Open(PANEL_CALIBRATION); }
             else Result(r);
-        } else {
+        } else
+#endif
+        {
+#if !APP_ENABLE_CALIBRATION_WIZARD
+            /* Locked settings expose the explicit UNLOCK action without
+             * relaxing any service-side output, edit or save checks. */
+            VehicleControl_GetStatus(&v);
+            if (v.mode == VEHICLE_MODE_LOCKED && v.output_zero) {
+                s_from_settings = 1U;
+                Open(PANEL_SETTINGS);
+                break;
+            }
+#endif
             r = VehicleControl_BeginMaintenance();
             if (r == CONTROL_OK) { s_from_settings = 1U; Open(PANEL_SETTINGS); }
             else Result(r);
@@ -203,9 +224,15 @@ static void ConfirmView(void)
     case PANEL_SETTINGS:
         switch (s_panel.menu) {
         case 0U: BeginLimit(); break;
+#if APP_ENABLE_CALIBRATION_WIZARD
         case 1U: Open(PANEL_CAL_CONFIRM); break;
         case 2U: Open(PANEL_ENCODERS); break;
         case 3U: s_panel.draft_revision = Parameters_Revision(); Open(PANEL_SAVE_CONFIRM); break;
+#else
+        case 1U: Open(PANEL_ENCODERS); break;
+        case 2U: s_panel.draft_revision = Parameters_Revision(); Open(PANEL_SAVE_CONFIRM); break;
+        case 3U: Open(PANEL_UNLOCK_CONFIRM); break;
+#endif
         default: Open(PANEL_SYSTEM); break;
         }
         break;
@@ -242,7 +269,14 @@ static void Handle(const InputEvent_t *e)
         if (s_press_key != e->key || s_press_generation != s_panel.generation) return;
         s_press_key = 0U;
     }
-    if (s_panel.view == PANEL_CALIBRATION) { CalEvent(e); return; }
+    if (s_panel.view == PANEL_CALIBRATION) {
+#if APP_ENABLE_CALIBRATION_WIZARD
+        CalEvent(e);
+#else
+        Back();
+#endif
+        return;
+    }
     if (e->type == INPUT_HOLD) {
         if (e->key == BSP_INPUT_KEY3 && s_panel.view == PANEL_BROWSE) Open(PANEL_SETTINGS_CONFIRM);
         else if (e->key == BSP_INPUT_EC_KEY) {
@@ -250,6 +284,8 @@ static void Handle(const InputEvent_t *e)
                 ControlResult_t r = VehicleControl_RequestUnlock();
                 Result(r);
                 if (r == CONTROL_OK) Notice(PANEL_NOTICE_UNLOCKED);
+                VehicleControl_EndMaintenance();
+                s_from_settings = 0U;
                 Open(PANEL_BROWSE);
             } else Back();
         }
@@ -286,7 +322,10 @@ static void Handle(const InputEvent_t *e)
         if (s_panel.view == PANEL_EDIT_LIMIT || s_panel.view == PANEL_EDIT_WINDOW) Back();
         if (s_panel.view == PANEL_BROWSE) {
             unsigned count = s_panel.page == PANEL_CAR || s_panel.page == PANEL_LINK ? 3U :
-                             s_panel.page == PANEL_MOTOR || s_panel.page == PANEL_PWM ? 2U : 1U;
+                             s_panel.page == PANEL_PWM ? 2U : 1U;
+#if APP_ENABLE_CALIBRATION_WIZARD
+            if (s_panel.page == PANEL_MOTOR) count = 2U;
+#endif
             s_panel.focus = (uint8_t)((s_panel.focus + 1U) % count);
             Context();
         }

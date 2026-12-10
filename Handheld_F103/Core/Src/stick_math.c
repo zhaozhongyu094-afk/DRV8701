@@ -2,9 +2,12 @@
 #include <string.h>
 void HandsetParameters_Defaults(StickConfig *p)
 {
-    memset(p,0,sizeof(*p));p->min[0]=p->min[1]=0;p->center[0]=p->center[1]=2048;
-    p->max[0]=p->max[1]=4095;p->deadband[0]=p->deadband[1]=40;
-    p->throttle_axis=1;p->steer_axis=0;p->throttle_sign=p->steer_sign=1;
+    memset(p,0,sizeof(*p));
+    p->min[0]=HANDSET_AXIS0_MIN_ADC;p->center[0]=HANDSET_AXIS0_CENTER_ADC;p->max[0]=HANDSET_AXIS0_MAX_ADC;
+    p->min[1]=HANDSET_AXIS1_MIN_ADC;p->center[1]=HANDSET_AXIS1_CENTER_ADC;p->max[1]=HANDSET_AXIS1_MAX_ADC;
+    p->deadband[0]=p->deadband[1]=HANDSET_DEFAULT_DEADBAND;
+    p->throttle_axis=HANDSET_THROTTLE_AXIS;p->steer_axis=HANDSET_STEERING_AXIS;
+    p->throttle_sign=HANDSET_THROTTLE_SIGN;p->steer_sign=HANDSET_STEERING_SIGN;
 }
 uint8_t HandsetParameters_Validate(const StickConfig *p)
 {
@@ -16,10 +19,14 @@ uint8_t HandsetParameters_Validate(const StickConfig *p)
        p->center[i]-p->min[i]<300 || p->max[i]-p->center[i]<300 || p->deadband[i]>150) return 0;
     return 1;
 }
+uint8_t HandsetParameters_InputReady(const StickConfig *p)
+{
+    return HandsetParameters_Validate(p) && (!APP_REQUIRE_STICK_CALIBRATION || p->cal_valid);
+}
 int16_t Stick_Normalize(uint16_t raw,const StickConfig *p,uint8_t axis,int8_t sign)
 {
     int32_t x,m;uint16_t d;
-    if(!HandsetParameters_Validate(p) || !p->cal_valid || axis>1 || raw>4095) return 0;
+    if(!HandsetParameters_InputReady(p) || axis>1 || raw>4095) return 0;
     x=(int32_t)raw-p->center[axis];
     x=x*1000/(x>=0?p->max[axis]-p->center[axis]:p->center[axis]-p->min[axis]);
     if(x>1000) x=1000;

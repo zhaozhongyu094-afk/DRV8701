@@ -1,31 +1,45 @@
-car:   46144	    132	   9728	  56004	   dac4	<repo>/build/car/DRV8701_F103.elf
-handheld:   29928	    108	   6552	  36588	   8eec	<repo>/build/handheld/Handheld_F103.elf
+car:   41376	    132	   9720	  51228	   c81c	/workspace/scratch/dcbb58d743ea/DRV8701/build/car/DRV8701_F103.elf
+handheld:   30168	    108	   6552	  36828	   8fdc	/workspace/scratch/dcbb58d743ea/DRV8701/build/handheld/Handheld_F103.elf
 [
   {
     "target": "car",
     "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_SIMPLE_STARTUP": 1,
+      "APP_ENABLE_CALIBRATION_WIZARD": 0,
+      "APP_REQUIRE_WHEEL_CALIBRATION": 0,
+      "APP_REQUIRE_STICK_CALIBRATION": 0,
+      "APP_AUTO_ARM_ON_POWERUP": 1
+    },
     "source_files": 39,
-    "flash_bytes": 46276,
-    "ram_static_bytes": 5248,
-    "ram_reserved_bytes": 9860,
+    "flash_bytes": 41508,
+    "ram_static_bytes": 5240,
+    "ram_reserved_bytes": 9852,
     "ram_stack_heap_reserve_bytes": 4612,
     "flash_limit_bytes": 63488,
     "ram_limit_bytes": 20480,
-    "hex_sha256": "4c89a3660d475a545e37a144f2a6496d1e27bdd0782a867b877d9a1db09e824f",
+    "hex_sha256": "72c044ce892a1cdb45ee80692c2f44d91310bce59a7ff5f782d6bf50a1c2bb57",
     "elf": "build/car/DRV8701_F103.elf",
     "compiler_warning_lines": 0
   },
   {
     "target": "handheld",
     "compiler": "arm-none-eabi-gcc (15:14.2.rel1-1) 14.2.1 20241119",
+    "project_switches": {
+      "APP_SIMPLE_STARTUP": 1,
+      "APP_ENABLE_CALIBRATION_WIZARD": 0,
+      "APP_REQUIRE_WHEEL_CALIBRATION": 0,
+      "APP_REQUIRE_STICK_CALIBRATION": 0,
+      "APP_AUTO_ARM_ON_POWERUP": 1
+    },
     "source_files": 34,
-    "flash_bytes": 30036,
+    "flash_bytes": 30276,
     "ram_static_bytes": 2052,
     "ram_reserved_bytes": 6660,
     "ram_stack_heap_reserve_bytes": 4608,
     "flash_limit_bytes": 63488,
     "ram_limit_bytes": 20480,
-    "hex_sha256": "ce49946903715aa0d71b72883b59397eaf7e0f8868d4b905ba1f0ca26a9ac09e",
+    "hex_sha256": "9192394d752c9152908f897b37ec5c0da311486aee946eca5c39594f76f03f3e",
     "elf": "build/handheld/Handheld_F103.elf",
     "compiler_warning_lines": 0
   }

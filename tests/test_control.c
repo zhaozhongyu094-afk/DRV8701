@@ -10,6 +10,11 @@
 #include "bsp_encoder.h"
 #include "bsp_input.h"
 #include "fault_manager.h"
+#include "app_config.h"
+
+#if APP_SIMPLE_STARTUP || !APP_REQUIRE_WHEEL_CALIBRATION || !APP_ENABLE_CALIBRATION_WIZARD
+#error The original control regression suite must use the commissioning profile
+#endif
 
 static uint32_t tick,irq,sample_tick,counts[2],seq;
 static int16_t output[2];

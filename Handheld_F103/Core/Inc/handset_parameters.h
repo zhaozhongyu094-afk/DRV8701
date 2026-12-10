@@ -1,6 +1,7 @@
 #ifndef HANDSET_PARAMETERS_H
 #define HANDSET_PARAMETERS_H
 #include <stdint.h>
+#include "handset_config.h"
 typedef struct {
     uint16_t min[2],center[2],max[2],deadband[2];
     uint8_t throttle_axis,steer_axis;
@@ -10,6 +11,7 @@ typedef struct {
 void HandsetParameters_Init(void);
 void HandsetParameters_Defaults(StickConfig *p);
 uint8_t HandsetParameters_Validate(const StickConfig *p);
+uint8_t HandsetParameters_InputReady(const StickConfig *p);
 const StickConfig *HandsetParameters_Get(void);
 uint8_t HandsetParameters_Apply(const StickConfig *p);
 uint8_t HandsetParameters_Save(void);

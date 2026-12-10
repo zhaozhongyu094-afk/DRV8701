@@ -29,11 +29,13 @@ static void protocol(void)
 static void stick(void)
 {
     StickConfig p;int32_t raw,last=-1001,v;HandsetParameters_Defaults(&p);
-    assert(HandsetParameters_Validate(&p));assert(!p.cal_valid);assert(Stick_Normalize(4095,&p,0,1)==0);
+    assert(HandsetParameters_Validate(&p));assert(!p.cal_valid);
+    assert(HandsetParameters_InputReady(&p)==!APP_REQUIRE_STICK_CALIBRATION);
+    assert(Stick_Normalize(4095,&p,0,1)==(APP_REQUIRE_STICK_CALIBRATION?0:1000));
     p.cal_valid=1;assert(Stick_Normalize(0,&p,0,1)==-1000);assert(Stick_Normalize(4095,&p,0,1)==1000);assert(!Stick_Normalize(2048,&p,0,1));
     for(raw=0;raw<=4095;raw++) {v=Stick_Normalize((uint16_t)raw,&p,0,1);assert(v>=-1000 && v<=1000 && v>=last);last=v;assert(v==-Stick_Normalize((uint16_t)raw,&p,0,-1));}
     p.response=1;last=-1001;
     for(raw=0;raw<=4095;raw++) {v=Stick_Normalize((uint16_t)raw,&p,0,1);assert(v>=last && v>=-1000 && v<=1000);last=v;}
-    p.max[0]=p.center[0]+299;assert(!HandsetParameters_Validate(&p));p.max[0]=4095;p.deadband[0]=151;assert(!HandsetParameters_Validate(&p));p.deadband[0]=40;p.throttle_axis=p.steer_axis;assert(!HandsetParameters_Validate(&p));
+    p.max[0]=p.center[0]+299;assert(!HandsetParameters_Validate(&p));assert(!HandsetParameters_InputReady(&p));assert(!Stick_Normalize(4095,&p,0,1));p.max[0]=4095;p.deadband[0]=151;assert(!HandsetParameters_Validate(&p));p.deadband[0]=40;p.throttle_axis=p.steer_axis;assert(!HandsetParameters_Validate(&p));
 }
 int main(void) {protocol();stick();puts("PASS protocol vectors, malformed/range/reserved/sequence checks, CRC and exhaustive 12-bit joystick normalization");return 0;}

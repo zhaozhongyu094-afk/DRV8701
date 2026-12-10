@@ -1,5 +1,6 @@
 #include "Dashboard.h"
 #include "OLED.h"
+#include "handset_config.h"
 #include <stdio.h>
 #include <string.h>
 static void Text(uint8_t x,uint8_t y,const char *s) {OLED_ShowString(x,y,(char *)s,OLED_6X8);}
@@ -46,7 +47,8 @@ void Dashboard_Draw(const HandsetView *v,uint32_t now)
         } else {Text(8,27,"--");Text(80,27,"--");}
         if(power) {Fixed(p,(int32_t)c->mv,"V");Text(0,47,p);}else Text(0,47,"--V");
         if(live) snprintf(b,sizeof(b),"LIM %u.%u%%",c->limit/10,c->limit%10);else strcpy(b,"LIM --");Right(47,b);
-        if(!v->stick.raw_valid) Text(0,56,"ADC ERR");else if(!v->stick.valid) Text(0,56,"CAL REQUIRED");
+        if(!v->stick.raw_valid) Text(0,56,"ADC ERR");
+        else if(!v->stick.valid) Text(0,56,APP_REQUIRE_STICK_CALIBRATION?"CAL REQUIRED":"STICK CFG ERROR");
         else {snprintf(b,sizeof(b),"ACK %u%%",v->ack_percent);Text(0,56,b);Right(56,live?(c->locks?"CHECK CAR":"V2"):"STALE");}
     } else if(v->page==1) {
         Header("CAR 2/3",live?(c->fault?"FAULT":c->locks?"LOCKED":"LIVE"):"STALE");Text(2,12,"LEFT");Text(76,12,"RIGHT");
