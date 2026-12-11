@@ -28,7 +28,6 @@
 #endif
 #define APP_VEHICLE_DEFAULT_LIMIT        300U
 #define APP_VEHICLE_REMOTE_TIMEOUT_MS    500U
-#define APP_VEHICLE_JOYSTICK_DEADBAND    40
 
 /* Encoder channel/sign/CPR are runtime guided-calibration parameters.
  * RPM stays invalid until the corresponding wheel has been calibrated. */

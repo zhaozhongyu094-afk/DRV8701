@@ -18,12 +18,12 @@ PAGE0, PAGE1, PAGE_SIZE = 0x0800F800, 0x0800FC00, 1024
 COMMIT, RECORD_SIZE = 46, 48
 HAL_OK, HAL_ERROR, HAL_TIMEOUT = 0, 1, 3
 # StickConfig in RAM: axis pairs for min, center, max and deadband, then
-# throttle/steer axis, their signs, response and the actual calibration flag.
-CONFIG = struct.Struct('<8HBBbbBB')
-PRESET = CONFIG.pack(0, 0, 2000, 2050, 4095, 4095, 75, 50, 1, 0, 1, 1, 0, 0)
-FIRST = CONFIG.pack(130, 90, 2000, 2050, 3860, 3760, 70, 40, 1, 0, 1, 1, 0, 1)
-OLD = CONFIG.pack(100, 125, 2010, 2020, 3930, 3970, 61, 53, 0, 1, -1, 1, 1, 1)
-NEW = CONFIG.pack(125, 120, 2070, 2100, 3900, 3830, 90, 35, 1, 0, 1, -1, 0, 1)
+# throttle/steer axis, signs, response, calibration flag and steering gain.
+CONFIG = struct.Struct('<8HBBbbBBB')
+PRESET = CONFIG.pack(0, 0, 2000, 2050, 4095, 4095, 75, 50, 1, 0, 1, 1, 0, 0, 60)
+FIRST = CONFIG.pack(130, 90, 2000, 2050, 3860, 3760, 70, 40, 1, 0, 1, 1, 0, 1, 20)
+OLD = CONFIG.pack(100, 125, 2010, 2020, 3930, 3970, 61, 53, 0, 1, -1, 1, 1, 1, 85)
+NEW = CONFIG.pack(125, 120, 2070, 2100, 3900, 3830, 90, 35, 1, 0, 1, -1, 0, 1, 100)
 
 
 class FlashHandset(Handset):
@@ -161,6 +161,14 @@ def failures(path, image):
 
 
 def corruptions(path, image):
+    for gain in (0, 19, 22, 101):
+        record = bytearray(image)
+        record[34] = gain
+        struct.pack_into('<I', record, 40, zlib.crc32(record[:40]))
+        # Original v2 used zero here. Preserve its calibration and use the new
+        # preset gain. Invalid nonzero values must fall back to the other page.
+        expected = NEW[:-1] + PRESET[-1:] if gain == 0 else OLD
+        FlashHandset(path, bytes(record)).expect(expected, 0)
     for position in (8, 12, 31, 40, 46):
         damaged = bytearray(image)
         damaged[position] ^= 1

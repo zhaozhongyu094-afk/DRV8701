@@ -49,5 +49,5 @@ void Rocker_Get(StickSample *out)
     out->raw_valid=seen && age<=CP_ADC_AGE_MS && !error;
     out->valid=out->raw_valid && HandsetParameters_InputReady(p);
     out->throttle=out->valid?Stick_Normalize(out->raw[p->throttle_axis],p,p->throttle_axis,p->throttle_sign):0;
-    out->steering=out->valid?Stick_Normalize(out->raw[p->steer_axis],p,p->steer_axis,p->steer_sign):0;
+    out->steering=out->valid?Stick_SteeringCommand(out->raw[p->steer_axis],p):0;
 }

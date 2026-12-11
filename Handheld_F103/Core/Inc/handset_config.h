@@ -55,4 +55,14 @@
 #define HANDSET_STEERING_SIGN       1
 #endif
 
+#define HANDSET_STEER_GAIN_MIN       20
+#define HANDSET_STEER_GAIN_MAX       100
+#define HANDSET_STEER_GAIN_STEP      5
+#ifndef HANDSET_DEFAULT_STEER_GAIN
+#define HANDSET_DEFAULT_STEER_GAIN   60  /* percent of full-lock steering command */
+#endif
+#if HANDSET_DEFAULT_STEER_GAIN < HANDSET_STEER_GAIN_MIN || HANDSET_DEFAULT_STEER_GAIN > HANDSET_STEER_GAIN_MAX || HANDSET_DEFAULT_STEER_GAIN % HANDSET_STEER_GAIN_STEP
+#error Invalid default steering gain
+#endif
+
 #endif

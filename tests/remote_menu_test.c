@@ -132,7 +132,7 @@ static void offline_first_setting(void)
     key(KEY_CHORD);assert(state==H_SETTINGS && sent[2]==CP_PAUSE && !car.boot);
     Modal(&v);
 #if APP_ENABLE_CALIBRATION_WIZARD
-    assert(SettingsCount()==7 && !strcmp(v.lines[0],">STICK CAL"));
+    assert(SettingsCount()==8 && !strcmp(v.lines[0],">STICK CAL"));
     key(KEY_K1_HOLD);assert(screen==3 && state==H_STICK_CAL && !config.cal_valid);
     key(KEY_K1_HOLD);assert(cal_step==1);
     input.raw_valid=input.valid=0;key(KEY_K1_HOLD);assert(cal_step==1 && !window.stable);
@@ -146,7 +146,7 @@ static void offline_first_setting(void)
     {
         unsigned i;
         uint16_t initial=config.deadband[0];
-        assert(SettingsCount()==6 && !strcmp(v.lines[0],">DEAD ZONE"));
+        assert(SettingsCount()==7 && !strcmp(v.lines[0],">DEAD ZONE"));
         for(i=0;i<SettingsCount();i++) {
             assert(settings_items[selection]==i+1U);
             key(KEY_K2_CLICK);
@@ -169,6 +169,24 @@ static void select_limit(void)
     for(i=0;i<position;i++) key(KEY_K2_CLICK);
     Modal(&v);
     assert(selection==position && !strcmp(v.lines[position],">RC LIMIT"));
+}
+static void offline_steering_gain(void)
+{
+    HandsetView v={0};unsigned i;
+    setup();key(KEY_CHORD);
+    for(i=0;i<3U+APP_ENABLE_CALIBRATION_WIZARD;i++) key(KEY_K2_CLICK);
+    key(KEY_K1_HOLD);Modal(&v);
+    assert(!strcmp(v.title,"STEER GAIN") && !strcmp(v.lines[2],"FULL LOCK  60%"));
+    for(i=0;i<20;i++) key(KEY_K1_CLICK);
+    assert(draft.steer_gain_percent==20 && config.steer_gain_percent==60);
+    key(KEY_CHORD);assert(config.steer_gain_percent==60 && !saves);
+    key(KEY_CHORD);
+    for(i=0;i<3U+APP_ENABLE_CALIBRATION_WIZARD;i++) key(KEY_K2_CLICK);
+    key(KEY_K1_HOLD);
+    for(i=0;i<20;i++) key(KEY_K2_CLICK);
+    assert(draft.steer_gain_percent==100 && sent[2]==CP_PAUSE);
+    key(KEY_K1_HOLD);assert(config.steer_gain_percent==100 && !saves);
+    key(KEY_K1_HOLD);assert(saves==1 && !tx_count[CP_LIMIT_SET] && !tx_count[CP_LIMIT_SAVE]);
 }
 static void config_transactions(void)
 {
@@ -341,11 +359,11 @@ static void independent_telemetry(void)
 }
 int main(void)
 {
-    radio_before_drawing();explicit_stop();offline_first_setting();config_transactions();independent_telemetry();
+    radio_before_drawing();explicit_stop();offline_first_setting();offline_steering_gain();config_transactions();independent_telemetry();
     late_state();late_result();late_save_result();mismatched_success();expired_draft();
     unrelated_result();expired_stop_result();interrupted_stop_confirmation();interrupted_stop_release();same_tag_restart();
     puts(APP_ENABLE_CALIBRATION_WIZARD?"PASS optional wizard: offline calibration and fourth-row RC limit":
-         "PASS hidden wizard: offline dead zone, all six settings and third-row RC limit");
+         "PASS hidden wizard: offline dead zone, all seven settings and third-row RC limit");
     puts("PASS remote menu: revision ordering and wrap, explicit STOP evidence, same-tag restart windows, independent telemetry and OLED scheduling");
     return 0;
 }

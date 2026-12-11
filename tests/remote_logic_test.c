@@ -58,4 +58,27 @@ static void factory_neutral(void)
     assert(Stick_Normalize(1850,&p,1,1)<0);
     assert(Stick_Normalize(2250,&p,1,1)>0);
 }
-int main(void) {protocol();factory_neutral();stick();puts("PASS protocol vectors, malformed/range/reserved/sequence checks, CRC, original factory neutral ranges and exhaustive 12-bit joystick normalization");return 0;}
+static void steering_gain(void)
+{
+    StickConfig p;int percent,raw;int16_t before,after,last;
+    HandsetParameters_Defaults(&p);
+    p.steer_axis=1;p.throttle_axis=0;
+    for(percent=20;percent<=100;percent+=5) {
+        p.steer_gain_percent=(uint8_t)percent;last=-1001;
+        for(raw=0;raw<=4095;raw++) {
+            p.steer_sign=1;
+            before=Stick_Normalize((uint16_t)raw,&p,1,1);
+            after=Stick_SteeringCommand((uint16_t)raw,&p);
+            assert(after>=last && after>=-10*percent && after<=10*percent);
+            if(before>40) assert(after>40 && after<=before);
+            else if(before< -40) assert(after< -40 && after>=before);
+            else assert(after==before);
+            if(percent==100) assert(after==before);
+            if(raw==0 || raw==4095) assert(after==(raw?10:-10)*percent);
+            p.steer_sign=-1;
+            assert(Stick_SteeringCommand((uint16_t)raw,&p)==-after);
+            last=after;
+        }
+    }
+}
+int main(void) {protocol();factory_neutral();stick();steering_gain();puts("PASS protocol, normalization and steering gain: all ADC codes, neutral boundaries and full lock");return 0;}

@@ -1,5 +1,8 @@
 #ifndef PROJECT_CONFIG_H
 #define PROJECT_CONFIG_H
+/* The car accepts both axes as centered within this normalized range. */
+#define APP_VEHICLE_JOYSTICK_DEADBAND 40
+
 /* The optional setup pages never gate ordinary operation. Both builds use
  * valid saved settings first, otherwise the board presets. */
 #ifndef APP_ENABLE_CALIBRATION_WIZARD

@@ -15,6 +15,7 @@ static void Encode(uint8_t *b,const StickConfig *p,uint32_t seq)
     uint8_t i;memset(b,0,HP_SIZE);Cp_Put32(b,0x32505348UL);Cp_Put16(b+4,2);Cp_Put16(b+6,HP_SIZE);Cp_Put32(b+8,seq);
     for(i=0;i<2;i++) {Cp_Put16(b+12+i*8,p->min[i]);Cp_Put16(b+14+i*8,p->center[i]);Cp_Put16(b+16+i*8,p->max[i]);Cp_Put16(b+18+i*8,p->deadband[i]);}
     b[28]=p->throttle_axis;b[29]=p->steer_axis;b[30]=(uint8_t)p->throttle_sign;b[31]=(uint8_t)p->steer_sign;b[32]=p->response;b[33]=p->cal_valid;
+    b[34]=p->steer_gain_percent;
     Cp_Put32(b+40,Cp_Crc32(b,40));Cp_Put16(b+HP_COMMIT_OFFSET,HP_COMMIT);
 }
 static uint8_t Decode(const uint8_t *b,StickConfig *p,uint32_t *seq)
@@ -27,6 +28,8 @@ static uint8_t Decode(const uint8_t *b,StickConfig *p,uint32_t *seq)
     memset(p,0,sizeof(*p));
     for(i=0;i<2;i++) {p->min[i]=Cp_Get16(b+12+i*8);p->center[i]=Cp_Get16(b+14+i*8);p->max[i]=Cp_Get16(b+16+i*8);p->deadband[i]=Cp_Get16(b+18+i*8);}
     p->throttle_axis=b[28];p->steer_axis=b[29];p->throttle_sign=(int8_t)b[30];p->steer_sign=(int8_t)b[31];p->response=b[32];p->cal_valid=b[33];
+    /* Older HSP2 records wrote zero into this CRC-protected reserved byte. */
+    p->steer_gain_percent=b[34]?b[34]:HANDSET_DEFAULT_STEER_GAIN;
     *seq=Cp_Get32(b+8);return HandsetParameters_Validate(p);
 }
 void HandsetParameters_Init(void)

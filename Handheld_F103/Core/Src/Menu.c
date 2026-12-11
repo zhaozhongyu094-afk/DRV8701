@@ -57,11 +57,16 @@ static uint8_t CanWriteCar(void)
     return car.boot && (car.seen&1U) && HAL_GetTick()-car.received[0]<=CP_STATE_AGE_MS &&
            car.mode==CP_STANDBY && !car.locks && !car.fault && (car.status&CP_STATUS_OUTPUT_ZERO);
 }
+enum {
+    SET_STICK_CAL, SET_DEAD_ZONE, SET_RESPONSE, SET_RC_LIMIT,
+    SET_STEER_GAIN, SET_LINK_INFO, SET_SAVE_HANDSET, SET_DEFAULTS
+};
 static const uint8_t settings_items[]={
 #if APP_ENABLE_CALIBRATION_WIZARD
-    0,
+    SET_STICK_CAL,
 #endif
-    1,2,3,4,5,6
+    SET_DEAD_ZONE,SET_RESPONSE,SET_RC_LIMIT,SET_STEER_GAIN,
+    SET_LINK_INFO,SET_SAVE_HANDSET,SET_DEFAULTS
 };
 static uint8_t SettingsCount(void) { return (uint8_t)sizeof(settings_items); }
 
@@ -144,7 +149,7 @@ static void ResetStateWindow(void)
      * draft before accepting the new baseline, even if the boot tag repeats. */
     rxseen&=(uint8_t)~(1U|(1U<<(CP_RESULT-CP_STATE)));
     car.seen&=(uint8_t)~1U;
-    if(edit==3 && (screen==2 || txn.type || !strcmp(message,"APPLIED / UNSAVED"))) {
+    if(edit==SET_RC_LIMIT && (screen==2 || txn.type || !strcmp(message,"APPLIED / UNSAVED"))) {
         txn.type=0;message="CAR RESET / RELOAD";screen=4;
     }
     stop_confirmed=stop_result=locked_seen=standby_seen=0;
@@ -276,20 +281,20 @@ static void Keys(uint8_t ev)
         if(ev&KEY_K2_CLICK) selection=(selection+1U)%max;
         if(ev&KEY_K1_HOLD) {
             item=settings_items[selection];
-            if(item==0) {
+            if(item==SET_STICK_CAL) {
                 draft=*HandsetParameters_Get();draft.cal_valid=0;screen=3;cal_step=0;
                 WindowReset();message="K1 HOLD: START";
-            } else if(item==1 || item==2 || item==3) {
-                if(item==3 && (!CanWriteCar() || stop_active)) {message="NEED CAR STANDBY";return;}
+            } else if(item==SET_DEAD_ZONE || item==SET_RESPONSE || item==SET_RC_LIMIT || item==SET_STEER_GAIN) {
+                if(item==SET_RC_LIMIT && (!CanWriteCar() || stop_active)) {message="NEED CAR STANDBY";return;}
                 draft=*HandsetParameters_Get();draft_limit=car.limit;
                 draft_peer=car.boot;draft_revision=car.revision;screen=2;edit=item;
-            } else if(item==4) {screen=0;page=2;detail=0;RequireCenter();}
-            else if(item==5) {message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";screen=4;}
+            } else if(item==SET_LINK_INFO) {screen=0;page=2;detail=0;RequireCenter();}
+            else if(item==SET_SAVE_HANDSET) {message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";screen=4;}
             else {screen=5;message="RESET SETTINGS?";}
         }
     } else if(screen==2) {
         int16_t step=(ev&KEY_K2_CLICK)?1:(ev&KEY_K1_CLICK)?-1:0;
-        if(edit==1 && step) {
+        if(edit==SET_DEAD_ZONE && step) {
             uint8_t i;
             for(i=0;i<2;i++) {
                 int16_t d=(int16_t)draft.deadband[i]+step*10;
@@ -297,20 +302,24 @@ static void Keys(uint8_t ev)
                 if(d>150) d=150;
                 draft.deadband[i]=(uint16_t)d;
             }
-        } else if(edit==2 && step) draft.response^=1U;
-        else if(edit==3 && step) {
+        } else if(edit==SET_RESPONSE && step) draft.response^=1U;
+        else if(edit==SET_STEER_GAIN && step) {
+            int gain=draft.steer_gain_percent+step*HANDSET_STEER_GAIN_STEP;
+            if(gain>=HANDSET_STEER_GAIN_MIN && gain<=HANDSET_STEER_GAIN_MAX)
+                draft.steer_gain_percent=(uint8_t)gain;
+        } else if(edit==SET_RC_LIMIT && step) {
             int16_t d=(int16_t)draft_limit+step*25;
             if(d<0) d=0;
             if(d>(int16_t)CP_ABSOLUTE_LIMIT) d=CP_ABSOLUTE_LIMIT;
             draft_limit=(uint16_t)d;
         }
         if(ev&KEY_K1_HOLD) {
-            if(edit==3) StartRequest(CP_LIMIT_SET);
+            if(edit==SET_RC_LIMIT) StartRequest(CP_LIMIT_SET);
             else {message=HandsetParameters_Apply(&draft)?"APPLIED / UNSAVED":"INVALID";screen=4;}
         }
     } else if(screen==3) {if(ev&KEY_K1_HOLD) CalibrationConfirm();}
     else if(screen==4 && (ev&KEY_K1_HOLD)) {
-        if(edit==3 && !strcmp(message,"APPLIED / UNSAVED")) StartRequest(CP_LIMIT_SAVE);
+        if(edit==SET_RC_LIMIT && !strcmp(message,"APPLIED / UNSAVED")) StartRequest(CP_LIMIT_SAVE);
         else if(!strcmp(message,"APPLIED / UNSAVED")) message=HandsetParameters_Save()?"HANDSET SAVED":"SAVE ERROR";
         else {screen=1;edit=0;message="CONTROL PAUSED";}
     } else if(screen==5 && (ev&KEY_K1_HOLD)) {
@@ -363,7 +372,7 @@ static void Send(uint32_t now)
 }
 static void Modal(HandsetView *v)
 {
-    static const char * const names[]={"STICK CAL","DEAD ZONE","RESPONSE","RC LIMIT","LINK INFO","SAVE HANDSET","DEFAULTS"};
+    static const char * const names[]={"STICK CAL","DEAD ZONE","RESPONSE","RC LIMIT","STEER GAIN","LINK INFO","SAVE HANDSET","DEFAULTS"};
     static const char * const steps[]={"CONTROL PAUSED","RELEASE STICKS","THR FULL FWD","THR FULL REV","STR FULL LEFT","STR FULL RIGHT","CENTER / CHECK","CAL OK / APPLY?"};
     uint8_t i,start;
     v->modal=1;strcpy(v->footer,"K1 HOLD:OK BOTH:EXIT");
@@ -373,8 +382,9 @@ static void Modal(HandsetView *v)
         snprintf(v->lines[4],22,"%s",message);
     } else if(screen==2) {
         strcpy(v->title,names[edit]);strcpy(v->lines[0],"DRAFT / NOT APPLIED");
-        if(edit==1) for(i=0;i<2;i++) snprintf(v->lines[1+i],22,"AXIS %u  %u.%u%%",i,draft.deadband[i]/10,draft.deadband[i]%10);
-        else if(edit==2) strcpy(v->lines[2],draft.response?"SOFT":"LINEAR");
+        if(edit==SET_DEAD_ZONE) for(i=0;i<2;i++) snprintf(v->lines[1+i],22,"AXIS %u  %u.%u%%",i,draft.deadband[i]/10,draft.deadband[i]%10);
+        else if(edit==SET_RESPONSE) strcpy(v->lines[2],draft.response?"SOFT":"LINEAR");
+        else if(edit==SET_STEER_GAIN) snprintf(v->lines[2],22,"FULL LOCK  %u%%",(unsigned)draft.steer_gain_percent);
         else {
             snprintf(v->lines[2],22,"DRAFT %u.%u%%",draft_limit/10,draft_limit%10);
             if(CanWriteCar()) snprintf(v->lines[3],22,"ACTIVE %u.%u%%",car.limit/10,car.limit%10);
@@ -389,7 +399,7 @@ static void Modal(HandsetView *v)
         snprintf(v->lines[4],22,"%s",message);
     } else {
         strcpy(v->title,screen==5?"DEFAULTS?":"RESULT");snprintf(v->lines[1],22,"%s",message);
-        if(edit==3 && CanWriteCar()) {
+        if(edit==SET_RC_LIMIT && CanWriteCar()) {
             snprintf(v->lines[2],22,"CAR LIM %u.%u%%",car.limit/10,car.limit%10);
             snprintf(v->lines[3],22,"CAR REV %lu",(unsigned long)car.revision);
         }

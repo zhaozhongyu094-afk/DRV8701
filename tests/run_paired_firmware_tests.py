@@ -275,6 +275,27 @@ def check_buttons():
     p.chord();p.drive()
     print('PASS offline chord enters local settings, staggered release and link changes cannot trigger STOP')
 
+def check_steering_gain():
+    p=Pair();p.center()
+    p.remote.adc=[4095,2050];p.run(500)
+    assert (p.car.status().left,p.car.status().right)==(180,-180)
+    p.remote.adc=[2000,4095];p.run(700)
+    assert (p.car.status().left,p.car.status().right)==(300,300)
+    p.remote.adc=[2000,2050]
+    p.until(p.car.zero,450)  # ADC filtering + radio delivery + 300 ms PWM ramp
+    p.chord()
+    position=3+int(p.remote.switches['APP_ENABLE_CALIBRATION_WIZARD'])
+    for _ in range(position):p.key(10,65)
+    p.key(1);p.key(1,65);p.key(1);p.key(1)  # enter, 60 -> 55%, apply, save
+    assert p.car.zero()
+    image=bytes(p.remote.uc.mem_read(0x0800f800,2048))
+    assert image[34]==55
+    p.remote=Handset(ROOT/'build/handheld/Handheld_F103.elf',backup=2,flash=image)
+    p.remote.link=p.transmit
+    p.center();p.remote.adc=[0,2050];p.run(500)
+    assert (p.car.status().left,p.car.status().right)==(-165,165)
+    print('PASS steering: 60% right pivot, 100% straight throttle, menu-save/reboot and 55% left pivot')
+
 def check_offline_calibration():
     p=Pair()
     if not p.remote.switches['APP_ENABLE_CALIBRATION_WIZARD']:return
@@ -445,6 +466,7 @@ def main():
     check_loss()
     check_reboots()
     check_buttons()
+    check_steering_gain()
     check_offline_calibration()
     check_remote_limit()
     reply_queue_checks()
