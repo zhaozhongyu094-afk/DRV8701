@@ -48,7 +48,10 @@ def build(target, cc, jobs):
     directory, sources, includes = project(name)
     output = ROOT / 'build' / target
     output.mkdir(parents=True, exist_ok=True)
-    prefix = str(cc).removesuffix('gcc')
+    compiler = Path(cc)
+    prefix = compiler.with_suffix('').name.removesuffix('gcc')
+    objcopy = compiler.with_name(prefix + 'objcopy' + compiler.suffix)
+    size_tool = compiler.with_name(prefix + 'size' + compiler.suffix)
     flags = ['-mcpu=cortex-m3', '-mthumb', '-mfloat-abi=soft', '-Os', '-g3',
              '-std=c99', '-fno-short-enums', '-ffunction-sections', '-fdata-sections', '-fno-common',
              '-fno-strict-aliasing', '-fstack-usage', '-Wall', '-Wextra',
@@ -90,14 +93,14 @@ def build(target, cc, jobs):
                   '-Wl,-Map=' + str(output / (name + '.map')),
                   *[obj for obj, _ in compiled], '-Wl,--start-group', '-lc', '-lm',
                   '-Wl,--end-group', '-o', elf])
-    run([prefix + 'objcopy', '-O', 'ihex', elf, output / (name + '.hex')])
-    run([prefix + 'objcopy', '-O', 'binary', elf, output / (name + '.bin')])
-    size = run([prefix + 'size', elf])
+    run([objcopy, '-O', 'ihex', elf, output / (name + '.hex')])
+    run([objcopy, '-O', 'binary', elf, output / (name + '.bin')])
+    size = run([size_tool, elf])
     (output / 'build.log').write_text(warnings + linklog + size, encoding='utf-8')
     row = size.strip().splitlines()[-1].split()
     text_size, data_size, bss_size = map(int, row[:3])
     sections = {}
-    for line in run([prefix + 'size', '-A', elf]).splitlines():
+    for line in run([size_tool, '-A', elf]).splitlines():
         items = line.split()
         if len(items) >= 2 and items[0].startswith('.'):
             sections[items[0]] = int(items[1])

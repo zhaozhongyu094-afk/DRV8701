@@ -419,11 +419,13 @@ void Handset_Task(void)
     }
     Rocker_Task();Rocker_Get(&stick);
     if(now-last_task>100U) RequireCenter();
-    if(txn.type && now-txn.started>=REQUEST_TIMEOUT_MS) {
-        if(txn.type==CP_STOP) stop_result=0;
-        else {message="UNKNOWN / CHECK CAR";screen=4;}
+    /* Keep alternating STOP and PAUSE until OnState confirms the car's latch.
+     * A link outage can outlast an ordinary settings transaction. */
+    if(txn.type && txn.type!=CP_STOP && now-txn.started>=REQUEST_TIMEOUT_MS) {
+        message="UNKNOWN / CHECK CAR";screen=4;
         txn.type=0;
     }
+    if(stop_result && now-stop_result_tick>CP_STATE_AGE_MS) stop_result=0;
     Receive(now);
     if(screen==3) WindowSample();
     Keys(Key_GetEvents());
@@ -439,7 +441,7 @@ void Handset_Task(void)
         memset(&v,0,sizeof(v));v.page=page;v.state=state;v.ack_count=ack_count;
         v.ack_percent=ack_count?(uint8_t)((uint16_t)ack_sum*100U/ack_count):0;
         v.tx_rate=tx_rate;v.stick=stick;v.car=car;v.detail=detail;
-        v.message=stop_active?(txn.type==CP_STOP?"STOP PENDING":"STOP UNCONFIRMED"):message;
+        v.message=stop_active?(now-txn.started<REQUEST_TIMEOUT_MS?"STOP PENDING":"STOP UNCONFIRMED"):message;
         v.watchdog_ready=watchdog_ready;v.watchdog_feeds=watchdog_feeds;
         v.reset_flags=reset_flags;v.rejected=rejected;NRF24L01_GetStats(&v.radio);
         if(screen) Modal(&v);

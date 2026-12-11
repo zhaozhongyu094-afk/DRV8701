@@ -53,6 +53,20 @@ int main(void)
     start_result=HAL_ERROR;tick+=10;Rocker_Task();Rocker_Get(&s);assert(!s.valid);
     calibration_result=HAL_ERROR;start_result=HAL_OK;old=starts;Rocker_Init();tick+=100;Rocker_Task();
     Rocker_Get(&s);assert(!s.valid && starts==old && hardware_calibrations==2);
-    puts("PASS actual Rocker DMA: honest calibration flag, preset, saved mapping, valid configuration, sample age, ADC errors and hardware calibration");
+    /* A delayed DMA callback cannot refresh a scan triggered before the gap.
+     * Fresh deflection after the outage must not be filtered into a false center. */
+    calibration_result=HAL_OK;HandsetParameters_Defaults(&config);Rocker_Init();
+    for(i=0;i<3;i++) scan(2000,2050);
+    tick+=10;Rocker_Task();
+    dma_sink[0]=2000;dma_sink[1]=2050;tick+=CP_ADC_AGE_MS+1;
+    HAL_ADC_ConvCpltCallback(&hadc1);Rocker_Task();Rocker_Get(&s);
+    assert(!s.valid && !s.raw_valid);
+    dma_sink[1]=4095;HAL_ADC_ConvCpltCallback(&hadc1);Rocker_Task();Rocker_Get(&s);
+    assert(s.valid && s.throttle==1000);
+    /* No transfer in flight: foreground suspension also retires filter history. */
+    for(i=0;i<3;i++) scan(2000,2050);
+    tick+=CP_ADC_AGE_MS+1;scan(2000,4095);Rocker_Get(&s);
+    assert(s.valid && s.throttle==1000);
+    puts("PASS actual Rocker DMA: calibration, mapping, scan age, outage recovery and ADC errors");
     return 0;
 }

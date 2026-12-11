@@ -110,7 +110,10 @@ static void explicit_stop(void)
     /* No reply means unconfirmed, never claim actual output zero. */
     setup();key(KEY_STOP);
     for(i=0;i<65;i++) run(20);
-    assert(state==H_STOP_PENDING && !stop_confirmed && !txn.type && tx_count[CP_STOP]==10);
+    assert(state==H_STOP_PENDING && !stop_confirmed && txn.type==CP_STOP && tx_count[CP_STOP]>10);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(20);
+    state_frame(CP_STANDBY,0,CP_STATUS_OUTPUT_ZERO);run(20);
+    assert(stop_active && txn.type==CP_STOP && !tx_count[CP_DRIVE]);
     state_frame(CP_LOCKED,0,CP_STATUS_OUTPUT_ZERO);run(20);assert(!stop_confirmed);
     state_frame(CP_LOCKED,0,CP_STATUS_OUTPUT_ZERO);run(20);assert(stop_confirmed && state==H_STOPPED);
 }
@@ -251,7 +254,7 @@ static void expired_stop_result(void)
         run(20);
         if(i==35) state_frame(CP_REMOTE,5,0);
     }
-    assert(!txn.type && stop_active);
+    assert(txn.type==CP_STOP && stop_active);
     state_frame(CP_LOCKED,0,CP_STATUS_OUTPUT_ZERO);run(20);
     assert(!stop_confirmed && state==H_STOP_PENDING);
 }

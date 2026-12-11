@@ -336,6 +336,26 @@ def receive_failures(path):
         assert bytes(r.board.uc.mem_read(out, 32)) == PAYLOAD
 
 
+def stop_with_failed_irq_clear(path):
+    r = Radio(path)
+    board = r.board
+    board.run(300)
+    for seq, throttle in ((1, 0), (2, 600)):
+        axes = struct.pack('<hhH', throttle, 0, 0)
+        r.rx.append(board.packet(0x10, seq, axes, flags=1))
+        board.run(30)
+    assert board.status().left > 0 and board.status().right > 0
+    stop = board.packet(0x13, 9, b'\x01')
+    r.rx.append(stop)
+    r.regs[STATUS][0] |= 0x40
+    r.fail_next(0x27, HAL_TIMEOUT)  # STATUS write after the FIFO was popped
+    errors = board.call('Nrf24_SpiErrors')
+    board.call('Communication_Task10ms')
+    assert not r.rx and board.call('Nrf24_SpiErrors') == errors + 1
+    assert board.status().locks & 2 and board.zero(), 'a complete STOP was discarded after FIFO pop'
+    assert board.call('Nrf24_Receive', SCRATCH, 32) == 0, 'empty FIFO replayed the STOP'
+
+
 def real_hal_tick_edge(path):
     for timeout, cross_tick, expected in ((1, False, HAL_OK),
                                           (1, True, HAL_TIMEOUT),
@@ -397,6 +417,7 @@ def main():
         ('SPI setup/cleanup failures stay bounded and recover through Service', setup_and_cleanup_failures),
         ('burst SPI transactions tolerate one tick edge with bounded timeout', transaction_bounds),
         ('failed FIFO/payload reads cannot return stale or fabricated frames', receive_failures),
+        ('a completed STOP survives failure to clear RX_DR', stop_with_failed_irq_clear),
         ('real HAL SPI: completed byte, one tick edge, 1 ms timeout versus 2 ms', real_hal_tick_edge),
     ]
     failed = 0

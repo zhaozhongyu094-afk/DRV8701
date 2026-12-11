@@ -243,8 +243,10 @@ uint8_t Nrf24_Receive(uint8_t *data, uint8_t capacity)
     packet[0] = NRF_CMD_R_RX_PAYLOAD;
     if (Nrf_Exchange(packet, received, sizeof(packet)) != HAL_OK) return 0U;
     /* Only pipe 0 is enabled. Bits 3:1 = 7 indicate an empty RX FIFO. */
-    if ((received[0] & 0x0EU) != 0U ||
-        Nrf_WriteReg(NRF_REG_STATUS, NRF_STATUS_RX_DR) != HAL_OK) return 0U;
+    if ((received[0] & 0x0EU) != 0U) return 0U;
+    /* The payload has already left the FIFO. A failed IRQ acknowledgement
+     * is counted by Nrf_Exchange; FIFO_STATUS governs the next poll. */
+    (void)Nrf_WriteReg(NRF_REG_STATUS, NRF_STATUS_RX_DR);
     if (capacity > COMM_NRF_PAYLOAD_SIZE) capacity = COMM_NRF_PAYLOAD_SIZE;
     (void)memcpy(data, received + 1U, capacity);
     return capacity;

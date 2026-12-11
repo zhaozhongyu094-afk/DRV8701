@@ -261,7 +261,14 @@ def check_buttons():
     print('PASS page and long K1 preserve control, deliberate long K2 stays locked until local release and center')
     p=Pair();p.drive();p.remote.radio=False;p.key(10,850);p.run(1200)
     assert p.car.zero() and not p.car.status().locks and p.remote.state()!=6
-    print('PASS offline explicit STOP not reported as confirmed')
+    p.remote.radio=True
+    p.until(lambda: p.car.status().locks & 2 and p.remote.state()==6, 600)
+    assert p.car.zero()
+    p.remote.adc=[2000,2050];p.run(250)
+    assert p.car.status().locks & 2 and p.car.zero()
+    assert p.car.call('VehicleControl_RequestUnlock')==0
+    p.drive()
+    print('PASS offline STOP persists through reconnection, local unlock and fresh center')
     p=Pair();p.center();p.remote.radio=False;p.chord()
     assert p.remote.state()==7 and not any(f[2]==CP_STOP for f in p.remote.tx)
     p.remote.radio=True;p.run(400);assert p.remote.state()==7 and p.car.zero()
